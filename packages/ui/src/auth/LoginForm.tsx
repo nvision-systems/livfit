@@ -42,15 +42,17 @@ export function LoginForm({
           return;
         }
         toast.success("Welcome back!");
-        router.push(onSuccessRedirect);
+        window.location.href = onSuccessRedirect;
         return;
       }
 
       const result = await login(normalizedEmail, password);
       if (result) {
         toast.success(`Welcome back! Authorized as ${result.user.app_metadata?.role || "User"}`);
-        router.push(onSuccessRedirect);
+        window.location.href = onSuccessRedirect;
+        return;
       }
+      setLoading(false);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Invalid credentials");
       setLoading(false);
