@@ -1,14 +1,33 @@
-import { type NextRequest } from 'next/server';
+import { NextResponse, type NextRequest } from 'next/server';
 import { validateClinicalSession } from '@livfit/lib/server';
 
 export async function proxy(request: NextRequest) {
-  // Protect all staff hub routes
-  const { response } = await validateClinicalSession(request, [
-    '/admin',
-    '/dietician',
-    '/content'
-  ]);
-  
+  const pathname = request.nextUrl.pathname;
+
+  // Protect all staff hub routes (requires a staff role)
+  const { response, profile } = await validateClinicalSession(
+    request,
+    [
+      '/home',
+      '/organizations',
+      '/patients',
+      '/messages',
+      '/food-library',
+      '/workout-videos',
+      '/team',
+      '/settings',
+    ],
+    { requireStaff: true }
+  );
+
+  // Restrict /team strictly to admins (platform_admin, client_admin)
+  if (profile && pathname.startsWith('/team')) {
+    const role = String(profile.role ?? '').toLowerCase();
+    if (role !== 'platform_admin' && role !== 'client_admin') {
+      return NextResponse.redirect(new URL('/home', request.url));
+    }
+  }
+
   return response;
 }
 

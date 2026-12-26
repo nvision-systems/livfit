@@ -1,76 +1,66 @@
 import { PatientRecord } from './types';
-
-export const SYSTEM_ROLES = {
-  SUPERADMIN: { id: 'r0', name: 'Platform Administrator', color: 'slate', description: 'System-wide oversight & infrastructure governance' },
-  ADMIN: { id: 'r1', name: 'Operations Manager', color: 'blue', description: 'Manages staff assignments, clients, and external partners' },
-  DIETICIAN: { id: 'r2', name: 'Clinical Dietician', color: 'emerald', description: 'Nutritional protocol management' },
-  HEALTH_EDUCATOR: { id: 'r3', name: 'Health Educator', color: 'purple', description: 'Patient literacy & content engine' },
-  HEPATOLOGIST: { id: 'r4', name: 'Specialist Hepatologist', color: 'orange', description: 'External surgical readiness audit' },
-  PATIENT: { id: 'r5', name: 'Standard Patient', color: 'slate', description: 'Basic patient access' }
-};
+import { SYSTEM_ROLES } from './constants';
 
 export const mockDemoUsers = {
-  superadmin: {
+  platform_admin: {
     id: 'super-1',
     name: 'Platform Admin',
     email: 'super@livfit.app',
-    role: 'SUPERADMIN',
-    roleInfo: SYSTEM_ROLES.SUPERADMIN,
+    role: 'platform_admin',
+    roleInfo: SYSTEM_ROLES.platform_admin,
     avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=super'
   },
-  admin: {
+  client_admin: {
     id: 'admin-1',
     name: 'Vikram Singh',
     email: 'admin@livfit.app',
-    role: 'ADMIN',
-    roleInfo: SYSTEM_ROLES.ADMIN,
+    role: 'client_admin',
+    roleInfo: SYSTEM_ROLES.client_admin,
     avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=admin'
   },
-  dietician: {
-    id: 'dietician-1',
+  nutritionist: {
+    id: 'nutritionist-1',
     name: 'Dr. Sarah Smith',
     email: 'sarah@livfit.app',
-    role: 'DIETICIAN',
-    roleInfo: SYSTEM_ROLES.DIETICIAN,
+    role: 'nutritionist',
+    roleInfo: SYSTEM_ROLES.nutritionist,
     avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=sarah'
   },
-  editor: {
-    id: 'editor-1',
-    name: 'Jane Miller',
-    email: 'jane@livfit.app',
-    role: 'HEALTH_EDUCATOR',
-    roleInfo: SYSTEM_ROLES.HEALTH_EDUCATOR,
-    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=jane'
-  },
-  hepatologist: {
-    id: 'hep-1',
+  doctor: {
+    id: 'doctor-1',
     name: 'Dr. Alice Wong',
     email: 'alice@livercenter.org',
-    role: 'HEPATOLOGIST',
-    roleInfo: SYSTEM_ROLES.HEPATOLOGIST,
+    role: 'doctor',
+    roleInfo: SYSTEM_ROLES.doctor,
     avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=alice'
   },
-  patient: {
+  recipient: {
     id: 'patient-1',
-    name: 'John Doe',
+    name: 'Arun K',
     email: 'john@example.com',
-    role: 'PATIENT',
-    roleInfo: SYSTEM_ROLES.PATIENT,
+    role: 'recipient',
+    roleInfo: SYSTEM_ROLES.recipient,
     avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=john',
+    isConnectedToDietician: false
+  },
+  donor: {
+    id: 'donor-1',
+    name: 'Meena S',
+    email: 'donor@example.com',
+    role: 'donor',
+    roleInfo: SYSTEM_ROLES.donor,
+    avatar: 'https://api.dicebear.com/7.x/avataaars/svg?seed=meena',
     isConnectedToDietician: false
   }
 };
 
-export const ROLE_REGISTRY = Object.values(SYSTEM_ROLES);
-
 export const STAFF_DIRECTORY = [
-  mockDemoUsers.admin,
-  mockDemoUsers.dietician,
-  mockDemoUsers.editor,
-  mockDemoUsers.hepatologist
+  mockDemoUsers.client_admin,
+  mockDemoUsers.nutritionist,
+  mockDemoUsers.doctor
 ];
 
-export const mockUser = mockDemoUsers.patient;
+export const mockUser = mockDemoUsers.recipient;
 
 export const mockWorkouts = [
   { id: 1, name: 'Push-ups', type: 'Strength', sets: 3, reps: 10, duration: 0 },
@@ -175,4 +165,4 @@ export const mockPatients: PatientRecord[] = [
   { name: "Robert Miller", id: "P-104", risk: "High", compliance: 30, status: "Critical Review", lastLogged: "5m ago", meldScore: 32 },
   { name: "Sarah Jenkins", id: "P-105", risk: "Medium", compliance: 72, status: "On Plan", lastLogged: "3h ago", meldScore: 18 },
 ];
-
+

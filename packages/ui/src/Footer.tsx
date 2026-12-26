@@ -23,7 +23,16 @@ export function Footer({ className, variant = "light" }: FooterProps) {
     >
       <div className="max-w-7xl mx-auto">
         <p className="text-xs font-bold uppercase tracking-[0.2em]">
-          Developed by &copy; 2026 thestratup.com. All Rights Reserved.
+          Developed by &copy; {currentYear}{" "}
+          <a
+            href="https://theStratup.com"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-primary hover:underline"
+          >
+            theStratup.com
+          </a>
+          . All Rights Reserved.
         </p>
       </div>
     </footer>

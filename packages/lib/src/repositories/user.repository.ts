@@ -20,7 +20,7 @@ export class UserRepository {
   }
 
   async getProfile(userId: string): Promise<UserProfile | null> {
-    if (!isSupabaseConfigured) return mockDemoUsers.patient as any;
+    if (!isSupabaseConfigured) return mockDemoUsers.recipient as any;
 
     const { data, error } = await supabase
       .from('profiles')
@@ -71,12 +71,12 @@ export class UserRepository {
   }
 
   async getAllPatients(): Promise<UserProfile[]> {
-    if (!isSupabaseConfigured) return [mockDemoUsers.patient] as any;
+    if (!isSupabaseConfigured) return [mockDemoUsers.recipient] as any;
 
     const { data, error } = await supabase
       .from('profiles')
-      .select('*')
-      .eq('role', 'PATIENT');
+      .select('id, full_name, email, role, organization_id, latest_meld_score, created_at, updated_at')
+      .in('role', ['donor', 'recipient']);
 
     if (error) throw error;
     return data || [];
@@ -87,8 +87,8 @@ export class UserRepository {
     
     const { data, error } = await supabase
       .from('profiles')
-      .select('*')
-      .eq('role', 'PATIENT');
+      .select('id, full_name, latest_meld_score')
+      .in('role', ['donor', 'recipient']);
     
     if (error) throw error;
     

@@ -10,7 +10,11 @@ export async function createSharedProxy(request: NextRequest) {
   });
 
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL || process.env.EXPO_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY || process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
+  const key =
+    process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ||
+    process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+    process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY;
 
   if (!url || !key || url === 'your-project-url') {
     return { supabase: null, response };
@@ -45,7 +49,11 @@ export async function createSharedProxy(request: NextRequest) {
   return { supabase, response };
 }
 
-export async function validateClinicalSession(request: NextRequest, protectedPaths: string[]) {
+export async function validateClinicalSession(
+  request: NextRequest,
+  protectedPaths: string[],
+  options?: { requireStaff?: boolean }
+) {
   const pathname = request.nextUrl.pathname;
 
   // REDIRECT GUARD: Never run auth logic on login/signup or the public landing page to prevent loops
@@ -65,7 +73,7 @@ export async function validateClinicalSession(request: NextRequest, protectedPat
     if (user) {
       const { data: profileData } = await supabase
         .from('profiles')
-        .select('*')
+        .select('role')
         .eq('id', user.id)
         .single();
       profile = profileData;
@@ -75,10 +83,13 @@ export async function validateClinicalSession(request: NextRequest, protectedPat
   // Check if current path is protected
   const isProtected = protectedPaths.some(path => pathname.startsWith(path));
 
+  // Dev-only bypass when Supabase keys aren't configured yet (stripped in production)
+  if (!supabase && process.env.NODE_ENV === 'development') {
+    return { response: NextResponse.next(), user: null, profile: null, supabase: null };
+  }
+
   // If no real session and path is protected, redirect to login
   if (!user && isProtected) {
-    // In strict demo mode, we might want to skip redirection for now to allow local dev
-    // but for the landing page task, we must ensure unauthenticated users land on /
     return { response: NextResponse.redirect(new URL('/login', request.url)), user: null, profile: null, supabase };
   }
 
@@ -87,32 +98,17 @@ export async function validateClinicalSession(request: NextRequest, protectedPat
     return { response: NextResponse.next(), user: null, profile: null, supabase };
   }
 
-  // RBAC Role Categories
-  const clinicalRoles = ['HEPATOLOGIST', 'TRANSPLANT_COORDINATOR', 'GASTROENTEROLOGIST', 'SURGEON', 'DIETICIAN', 'DOCTOR', 'SPECIALIST'];
-  const staffRoles = ['ADMIN', 'SUPERADMIN', 'HEALTH_EDUCATOR'];
-  const externalStakeholders = ['RESEARCHER', 'INSURANCE'];
+  // Normalize role to lowercase to match `public.user_role` enum
+  const role = String(profile?.role || '').toLowerCase();
 
-  // Role-based Access Control (RBAC)
-  if (pathname.startsWith('/admin') && profile?.role !== 'ADMIN' && profile?.role !== 'SUPERADMIN') {
+  // Multi-tenant RBAC role categories
+  const adminRoles = ['platform_admin', 'client_admin'];
+  const clinicalRoles = ['doctor', 'nutritionist'];
+  const staffRoles = [...adminRoles, ...clinicalRoles];
+
+  // Enforce staff-only access when called by Staff Hub (allows patients on shared paths like /messages in Patient Web)
+  if (options?.requireStaff && isProtected && !staffRoles.includes(role)) {
     return { response: NextResponse.redirect(new URL('/login', request.url)), user, profile, supabase };
-  }
-
-  if (pathname.startsWith('/dietician') && !clinicalRoles.includes(profile?.role || '') && profile?.role !== 'ADMIN') {
-    return { response: NextResponse.redirect(new URL('/login', request.url)), user, profile, supabase };
-  }
-
-  if (pathname.startsWith('/external')) {
-    const allowedExternal = [...clinicalRoles, ...externalStakeholders, ...staffRoles];
-    if (!profile?.role || !allowedExternal.includes(profile.role)) {
-      return { response: NextResponse.redirect(new URL('/login', request.url)), user, profile, supabase };
-    }
-  }
-
-  if (pathname.startsWith('/content')) {
-    const allowedContentRoles = ['HEALTH_EDUCATOR', 'ADMIN', 'SUPERADMIN'];
-    if (!profile?.role || !allowedContentRoles.includes(profile.role)) {
-      return { response: NextResponse.redirect(new URL('/login', request.url)), user, profile, supabase };
-    }
   }
 
   return { response, user, profile, supabase };

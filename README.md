@@ -137,7 +137,7 @@ eas login
 ```
 
 ### 2. Create Production Builds
-Run these commands from the root (Turbo will handle the context) or from `apps/client/mobile`:
+Run these commands from the root (Turbo will handle the context) or from `apps/patient/mobile`:
 
 *   **Android (Play Store)**:
     ```bash
@@ -186,7 +186,7 @@ When moving from local development to production, you must configure your enviro
 ### 📐 Vercel Setup
 You should create **two separate projects** in Vercel:
 
-1.  **Patient Website**: Set Root Directory to `apps/client/web`.
+1.  **Patient Website**: Set Root Directory to `apps/patient/web`.
 2.  **Staff Hub**: Set Root Directory to `apps/staff/hub`.
 
 *   **Crucial:** Ensure the option **"Include source files outside of the Root Directory"** is enabled so the apps can access the shared `packages/` folder.

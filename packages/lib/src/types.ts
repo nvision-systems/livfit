@@ -1,4 +1,4 @@
-export type UserRole = 'ADMIN' | 'DIETICIAN' | 'PATIENT' | 'SUPERADMIN' | 'DOCTOR' | 'SPECIALIST' | 'RESEARCHER' | 'INSURANCE' | 'HEALTH_EDUCATOR' | 'HEPATOLOGIST' | 'TRANSPLANT_COORDINATOR' | 'GASTROENTEROLOGIST' | 'SURGEON';
+export type UserRole = 'platform_admin' | 'client_admin' | 'doctor' | 'nutritionist' | 'donor' | 'recipient';
 
 export interface PatientRecord {
   id: string;
@@ -29,7 +29,7 @@ export interface UserProfile {
   specialty?: string;
   medical_license_number?: string;
   bio?: string;
-  title?: string; // e.g., "Senior Hepatologist"
+  title?: string; // e.g., "Senior Transplant Specialist"
   clinical_access_level?: 1 | 2 | 3; // 1: Read-only, 2: Standard, 3: Full Medical Authority
   created_at: string;
   updated_at: string;

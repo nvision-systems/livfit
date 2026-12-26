@@ -1,0 +1,257 @@
+'use client';
+
+import Link from 'next/link';
+import { useEffect, useState } from 'react';
+import { Badge, Button, Card, CardContent } from '@livfit/ui';
+import {
+  dailyTargetsRepo,
+  DEFAULT_DAILY_TARGET,
+  foodLogsRepo,
+  isSupabaseConfigured,
+  supabase,
+  type UserOverview,
+} from '@livfit/lib';
+import {
+  Activity,
+  ChevronRight,
+  Droplets,
+  Dumbbell,
+  Flame,
+  MessageSquare,
+  Utensils,
+} from 'lucide-react';
+
+export default function PatientHomePage() {
+  const [name, setName] = useState(isSupabaseConfigured ? 'Patient' : 'Arun');
+  const [roleLabel, setRoleLabel] = useState('Recipient');
+  const [weeksPostOp, setWeeksPostOp] = useState<number | null>(isSupabaseConfigured ? null : 6);
+  const [targets, setTargets] = useState(DEFAULT_DAILY_TARGET);
+  const [calories, setCalories] = useState(isSupabaseConfigured ? 0 : 1635);
+  const [protein, setProtein] = useState(isSupabaseConfigured ? 0 : 51);
+  const [salt, setSalt] = useState(isSupabaseConfigured ? 0 : 4.9);
+  const [fluid, setFluid] = useState(isSupabaseConfigured ? 0 : 740);
+  const [workoutsDone, setWorkoutsDone] = useState(isSupabaseConfigured ? 0 : 3);
+  const [workoutsTarget, setWorkoutsTarget] = useState(5);
+  const [meldScore, setMeldScore] = useState<number | null>(isSupabaseConfigured ? null : 14);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured) return;
+    let active = true;
+    const today = new Date().toISOString().slice(0, 10);
+    (async () => {
+      try {
+        const { data: me } = await supabase.auth.getUser();
+        if (!me.user || !active) return;
+        const [{ data: overview }, targetRow, dailyRows] = await Promise.all([
+          supabase.from('v_user_overview').select('*').eq('id', me.user.id).maybeSingle(),
+          dailyTargetsRepo.getForUser(me.user.id),
+          foodLogsRepo.getDailyTotals(me.user.id, today, today),
+        ]);
+        if (!active) return;
+        const ov = overview as UserOverview | null;
+        if (ov) {
+          setName(ov.full_name?.split(' ')[0] || 'Patient');
+          setRoleLabel(ov.role === 'donor' ? 'Donor' : 'Recipient');
+          setWeeksPostOp(ov.weeks_since_surgery);
+          setWorkoutsDone(ov.workouts_this_week ?? 0);
+          setWorkoutsTarget(ov.weekly_workout_target ?? 5);
+          setMeldScore(ov.latest_meld_score);
+        }
+        if (targetRow) {
+          setTargets({
+            calories_kcal: Number(targetRow.calories_kcal),
+            protein_g: Number(targetRow.protein_g),
+            carbs_g: Number(targetRow.carbs_g),
+            fat_g: Number(targetRow.fat_g),
+            salt_g: Number(targetRow.salt_g),
+            fluid_ml: Number(targetRow.fluid_ml),
+          });
+        }
+        const todayDiet = dailyRows[0];
+        if (todayDiet) {
+          setCalories(Math.round(Number(todayDiet.calories_kcal ?? 0)));
+          setProtein(Math.round(Number(todayDiet.protein_g ?? 0) * 10) / 10);
+          setSalt(Math.round(Number(todayDiet.salt_g ?? 0) * 10) / 10);
+          setFluid(Math.round(Number(todayDiet.fluid_ml ?? 0)));
+        }
+      } catch (err) {
+        console.error('Failed to load patient home:', err);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const pct = (val: number, max: number) =>
+    max > 0 ? Math.min(100, Math.max(0, Math.round((val / max) * 100))) : 0;
+
+  return (
+    <div className="space-y-6 pb-8">
+      {/* Header */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h1 className="text-3xl font-bold tracking-tight text-foreground">
+            Hello, {name}
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {roleLabel}
+            {weeksPostOp != null ? ` · Post-op Week ${weeksPostOp}` : ''}
+          </p>
+        </div>
+        {meldScore != null && (
+          <Badge variant="outline" className="self-start sm:self-auto">
+            MELD-Na {meldScore}
+          </Badge>
+        )}
+      </div>
+
+      {/* Today's Nutrition Card */}
+      <Card className="border-border/60 shadow-sm">
+        <CardContent className="space-y-5 p-6">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-secondary text-primary">
+                <Flame className="h-5 w-5" />
+              </div>
+              <div>
+                <h2 className="text-base font-semibold text-foreground">
+                  Today&apos;s Nutrition
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  {calories} / {targets.calories_kcal} kcal
+                </p>
+              </div>
+            </div>
+            <Link
+              href="/nutrition"
+              className="inline-flex items-center gap-1 text-sm font-semibold text-primary hover:underline"
+            >
+              Log meal <ChevronRight className="h-4 w-4" />
+            </Link>
+          </div>
+
+          <div className="h-2.5 w-full overflow-hidden rounded-full bg-secondary">
+            <div
+              className="h-full rounded-full bg-primary transition-all"
+              style={{ width: `${pct(calories, targets.calories_kcal)}%` }}
+            />
+          </div>
+
+          <div className="grid gap-4 sm:grid-cols-3">
+            {[
+              {
+                label: 'Protein',
+                value: `${protein} g`,
+                sub: `of ${targets.protein_g} g`,
+                percent: pct(protein, targets.protein_g),
+                bar: 'bg-emerald-600',
+              },
+              {
+                label: 'Salt limit',
+                value: `${salt} g`,
+                sub: `max ${targets.salt_g} g`,
+                percent: pct(salt, targets.salt_g),
+                bar: 'bg-amber-600',
+              },
+              {
+                label: 'Fluid',
+                value: `${fluid} ml`,
+                sub: `of ${targets.fluid_ml} ml`,
+                percent: pct(fluid, targets.fluid_ml),
+                bar: 'bg-sky-600',
+              },
+            ].map((item) => (
+              <div
+                key={item.label}
+                className="space-y-2 rounded-xl border border-border/60 bg-muted/40 p-4"
+              >
+                <p className="text-xs font-medium text-muted-foreground">{item.label}</p>
+                <p className="text-xl font-bold text-foreground tabular-nums">{item.value}</p>
+                <p className="text-xs text-muted-foreground">{item.sub}</p>
+                <div className="h-1.5 w-full overflow-hidden rounded-full bg-secondary">
+                  <div
+                    className={`h-full rounded-full ${item.bar}`}
+                    style={{ width: `${item.percent}%` }}
+                  />
+                </div>
+              </div>
+            ))}
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Workouts & Quick Actions */}
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card className="border-border/60 shadow-sm">
+          <CardContent className="space-y-4 p-6">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 text-emerald-700">
+                  <Dumbbell className="h-5 w-5" />
+                </div>
+                <div>
+                  <h2 className="text-base font-semibold text-foreground">
+                    Workouts this week
+                  </h2>
+                  <p className="text-xs text-muted-foreground">
+                    {workoutsDone} of {workoutsTarget} sessions completed
+                  </p>
+                </div>
+              </div>
+              <Badge variant="secondary">
+                {workoutsDone}/{workoutsTarget}
+              </Badge>
+            </div>
+
+            <div className="h-2.5 w-full overflow-hidden rounded-full bg-secondary">
+              <div
+                className="h-full rounded-full bg-emerald-600"
+                style={{ width: `${pct(workoutsDone, workoutsTarget)}%` }}
+              />
+            </div>
+
+            <Link href="/workouts" className="block">
+              <Button variant="secondary" className="w-full">
+                Browse YouTube workouts
+              </Button>
+            </Link>
+          </CardContent>
+        </Card>
+
+        <Card className="border-border/60 shadow-sm">
+          <CardContent className="grid h-full grid-cols-3 gap-3 p-6">
+            {[
+              { href: '/nutrition', label: 'Log food', sub: '5 meal slots', icon: Utensils },
+              { href: '/profile', label: 'MELD-Na', sub: 'Update labs', icon: Activity },
+              { href: '/messages', label: 'Ask staff', sub: 'Get help', icon: MessageSquare },
+            ].map((action) => (
+              <Link
+                key={action.href}
+                href={action.href}
+                className="flex flex-col items-start justify-between gap-3 rounded-xl border border-border bg-background p-4 transition-colors hover:bg-muted/50"
+              >
+                <action.icon className="h-5 w-5 text-primary" />
+                <div>
+                  <p className="text-sm font-semibold text-foreground">{action.label}</p>
+                  <p className="text-xs text-muted-foreground">{action.sub}</p>
+                </div>
+              </Link>
+            ))}
+          </CardContent>
+        </Card>
+      </div>
+
+      {/* Hydration Notice */}
+      <div className="flex items-center gap-3 rounded-2xl border border-sky-200 bg-sky-50 px-5 py-4 text-sm text-sky-900">
+        <Droplets className="h-5 w-5 shrink-0 text-sky-700" />
+        <p>
+          You have <strong>{Math.max(0, targets.fluid_ml - fluid)} ml</strong> of fluid
+          remaining today and{' '}
+          <strong>{Math.max(0, targets.salt_g - salt).toFixed(1)} g</strong> left under
+          your salt limit.
+        </p>
+      </div>
+    </div>
+  );
+}

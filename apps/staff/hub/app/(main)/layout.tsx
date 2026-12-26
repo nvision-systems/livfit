@@ -1,6 +1,6 @@
 "use client";
 
-import { Sidebar, Footer, cn } from "@livfit/ui";
+import { Sidebar, cn } from "@livfit/ui";
 import { useRouter, usePathname } from "next/navigation";
 import { useState, useEffect } from "react";
 import { userRepository } from "@livfit/lib";
@@ -53,15 +53,25 @@ export default function MainLayout({
     );
   }
 
-  const handleLogout = () => {
-    router.push("/login");
+  const handleLogout = async () => {
+    try {
+      const { isSupabaseConfigured, supabase } = await import("@livfit/lib");
+      if (isSupabaseConfigured) {
+        await supabase.auth.signOut();
+      }
+    } finally {
+      router.replace("/login");
+    }
   };
 
   return (
-    <div className={cn(
-      "bg-slate-50/50", 
-      !isLandingPage ? "h-screen flex overflow-hidden" : "min-h-screen"
-    )}>
+    <div
+      data-role={role.toLowerCase()}
+      className={cn(
+        "bg-slate-50/50", 
+        !isLandingPage ? "h-screen flex overflow-hidden" : "min-h-screen"
+      )}
+    >
       {!isLandingPage && <Sidebar role={role} onLogout={handleLogout} />}
       <main className={cn(
         "flex-1 flex flex-col", 
@@ -70,7 +80,6 @@ export default function MainLayout({
         <div className={cn("flex-1", !isLandingPage ? "mx-auto max-w-7xl w-full" : "max-w-none")}>
           {children}
         </div>
-        {!isLandingPage && <Footer variant="transparent" className="border-slate-200/50 mt-8" />}
       </main>
     </div>
   );

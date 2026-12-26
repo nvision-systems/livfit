@@ -134,19 +134,19 @@ export const login = async (email: string, password: string) => {
   console.log("LIB: [LOGIN_ATTEMPT]", { email, isSupabaseConfigured });
   if (!isSupabaseConfigured) {
     // Demo Mode: Map emails to specific professional profiles
-    let mockUser: any = mockDemoUsers.patient;
+    let mockUser: any = mockDemoUsers.recipient;
     const normalizedEmail = email.toLowerCase();
     
     if (normalizedEmail.includes('super')) {
-      mockUser = mockDemoUsers.superadmin;
-    } else if (normalizedEmail.includes('alice') || normalizedEmail.includes('hep')) {
-      mockUser = mockDemoUsers.hepatologist;
+      mockUser = mockDemoUsers.platform_admin;
+    } else if (normalizedEmail.includes('alice') || normalizedEmail.includes('doctor')) {
+      mockUser = mockDemoUsers.doctor;
     } else if (normalizedEmail.includes('admin') || normalizedEmail.includes('staff')) {
-      mockUser = mockDemoUsers.admin;
-    } else if (normalizedEmail.includes('sarah') || normalizedEmail.includes('diet')) {
-      mockUser = mockDemoUsers.dietician;
-    } else if (normalizedEmail.includes('jane') || normalizedEmail.includes('edit')) {
-      mockUser = mockDemoUsers.editor;
+      mockUser = mockDemoUsers.client_admin;
+    } else if (normalizedEmail.includes('sarah') || normalizedEmail.includes('diet') || normalizedEmail.includes('nutri')) {
+      mockUser = mockDemoUsers.nutritionist;
+    } else if (normalizedEmail.includes('donor')) {
+      mockUser = mockDemoUsers.donor;
     }
     
     const sessionData = { 
@@ -209,4 +209,4 @@ export const verifyOTP = async (otp: string) => {
   return { success: false, error: "Invalid OTP format" };
 };
 
-// ... remaining mock functions (getUser, etc.)
+// ... remaining mock functions (getUser, etc.)

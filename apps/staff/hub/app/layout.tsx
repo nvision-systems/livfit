@@ -1,20 +1,24 @@
 import type { Metadata } from "next";
-import { Outfit, Lora, JetBrains_Mono } from "next/font/google";
+import { Outfit, Audiowide, JetBrains_Mono } from "next/font/google";
 import "./globals.css";
 
 const fontSans = Outfit({
   subsets: ["latin"],
   variable: "--font-sans",
+  display: "swap",
 });
 
-const fontSerif = Lora({
+const fontLogo = Audiowide({
   subsets: ["latin"],
-  variable: "--font-serif",
+  weight: "400",
+  variable: "--font-logo",
+  display: "swap",
 });
 
 const fontMono = JetBrains_Mono({
   subsets: ["latin"],
   variable: "--font-mono",
+  display: "swap",
 });
 
 export const metadata: Metadata = {
@@ -30,8 +34,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
-      <body className={`${fontSans.variable} ${fontSerif.variable} ${fontMono.variable} antialiased min-h-screen bg-slate-50/50`}>
+    <html lang="en" className={`${fontSans.variable} ${fontLogo.variable} ${fontMono.variable}`}>
+      <body className="font-sans text-[15px] leading-relaxed antialiased min-h-screen bg-slate-50/50">
         {children}
         <Toaster />
       </body>
