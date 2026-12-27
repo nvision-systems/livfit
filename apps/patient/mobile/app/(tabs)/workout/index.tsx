@@ -13,8 +13,8 @@ import {
   type WorkoutLogRecord,
   type WorkoutVideo,
 } from '@livfit/lib';
-import { CheckCircle2, Clock, ExternalLink, Filter, Play, SkipForward, Undo2, X } from 'lucide-react-native';
-import { Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { CheckCircle2, Clock, ExternalLink, Filter, Play, SkipForward, X } from 'lucide-react-native';
+import { Alert, Image, Linking, Modal, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { BarChart } from 'react-native-gifted-charts';
 import { Badge, Button, Card, ProgressBar, SegmentedControl } from '../../../components/ui/primitives';
 import { NEUTRALS, ROLE_PALETTES } from '../../../constants/palette';
@@ -265,6 +265,33 @@ export default function WorkoutsTabScreen() {
     }
   };
 
+  const confirmRemoveLog = (log: WorkoutLogRecord) => {
+    Alert.alert(
+      'Remove workout log?',
+      `Remove "${log.video_title_snapshot}" from today's log?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Remove', style: 'destructive', onPress: () => void undoLog(log) },
+      ]
+    );
+  };
+
+  const assignedDoneCount = assigned.filter((a) =>
+    todayLogs.some(
+      (l) =>
+        ((a.video_id && l.video_id === a.video_id) ||
+          (!a.video_id && l.video_title_snapshot === a.video_title_snapshot)) &&
+        l.status === 'done'
+    )
+  ).length;
+  const extraLogs = todayLogs.filter(
+    (l) =>
+      !assigned.some(
+        (a) =>
+          (a.video_id && l.video_id === a.video_id) ||
+          (!a.video_id && l.video_title_snapshot === a.video_title_snapshot)
+      )
+  );
   const goalPct = weeklyTarget > 0 ? Math.min(100, Math.round((weeklyDoneCount / weeklyTarget) * 100)) : 0;
   const intensityVariant = (intensity: WorkoutIntensity) =>
     intensity === 'easy' ? 'success' : intensity === 'medium' ? 'warning' : 'danger';
@@ -297,75 +324,82 @@ export default function WorkoutsTabScreen() {
 
       {mode === 'progress' ? (
         <View style={styles.listGap}>
-          {assigned.length > 0 && (
-            <Card style={styles.cardGap}>
-              <View style={styles.between}>
-                <Text style={styles.cardTitle}>Assigned routine</Text>
-                <Badge
-                  variant="secondary"
-                  label={`${assigned.filter((a) => todayLogs.some((l) => l.video_id === a.video_id && l.status === 'done')).length}/${assigned.length} done`}
-                />
+          <Card style={styles.cardGap}>
+            <View style={styles.between}>
+              <View style={{ flex: 1, paddingRight: 8 }}>
+                <Text style={styles.cardTitle}>Today&apos;s workouts</Text>
+                <Text style={styles.metaText}>
+                  {assigned.length > 0
+                    ? `${assignedDoneCount} of ${assigned.length} planned completed${extraLogs.length > 0 ? ` · ${extraLogs.length} extra` : ''}`
+                    : `${todayLogs.filter((l) => l.status === 'done').length} completed today`}
+                </Text>
               </View>
-              {assigned.map((aw) => {
-                const existing = todayLogs.find(
-                  (l) =>
-                    (aw.video_id && l.video_id === aw.video_id) ||
-                    (!aw.video_id && l.video_title_snapshot === aw.video_title_snapshot)
-                );
-                return (
-                  <View key={aw.id} style={styles.logRow}>
-                    <View style={{ flex: 1, paddingRight: 8, gap: 2 }}>
-                      <Text style={styles.entryName}>{aw.video_title_snapshot}</Text>
-                      <Text style={styles.metaText}>
-                        {aw.category_snapshot ? `${aw.category_snapshot.replace('_', ' ')} · ` : ''}
-                        {aw.sets_reps ? `${aw.sets_reps} · ` : ''}
-                        {formatDuration(aw.duration_secs)}
-                      </Text>
-                      {aw.description ? (
-                        <Text style={styles.metaText}>{aw.description}</Text>
-                      ) : null}
-                      {aw.instructions ? (
-                        <Text style={[styles.metaText, { color: '#334155', marginTop: 2 }]}>
-                          {aw.instructions}
+              <Button size="sm" variant="outline" label="Videos" onPress={() => setMode('library')} />
+            </View>
+
+            {assigned.length === 0 && todayLogs.length === 0 ? (
+              <Text style={styles.metaText}>
+                Nothing scheduled or logged yet today. Tap Videos to pick a recovery session.
+              </Text>
+            ) : (
+              <>
+                {assigned.map((aw) => {
+                  const existing = todayLogs.find(
+                    (l) =>
+                      (aw.video_id && l.video_id === aw.video_id) ||
+                      (!aw.video_id && l.video_title_snapshot === aw.video_title_snapshot)
+                  );
+                  return (
+                    <View
+                      key={aw.id}
+                      style={[
+                        styles.unifiedRow,
+                        existing?.status === 'done' && styles.unifiedRowDone,
+                        existing?.status === 'skipped' && styles.unifiedRowSkipped,
+                      ]}
+                    >
+                      <View style={{ flex: 1, paddingRight: 8, gap: 2 }}>
+                        <Text style={styles.entryName}>{aw.video_title_snapshot}</Text>
+                        <Text style={styles.metaText}>
+                          {[
+                            aw.category_snapshot ? aw.category_snapshot.replace('_', ' ') : null,
+                            aw.sets_reps || null,
+                            formatDuration(aw.duration_secs),
+                          ]
+                            .filter(Boolean)
+                            .join(' · ')}
                         </Text>
-                      ) : null}
-                    </View>
-                    {existing ? (
-                      <Pressable onPress={() => undoLog(existing)} style={styles.undoBtn}>
-                        <Undo2 size={13} color={palette.mutedForeground} />
-                        <Text style={styles.undoText}>{existing.status === 'done' ? 'Done' : 'Skip'}</Text>
-                      </Pressable>
-                    ) : aw.video_url_snapshot ? (
-                      <Button
-                        size="sm"
-                        label="Start"
-                        onPress={() =>
-                          setActiveVideo({
-                            id: aw.video_id ?? aw.id,
-                            title: aw.video_title_snapshot,
-                            description: aw.description ?? null,
-                            category: aw.category_snapshot ?? 'mobility',
-                            intensity: aw.intensity_snapshot ?? 'easy',
-                            duration_secs: aw.duration_secs,
-                            suitable_from_week: 0,
-                            source_type: 'youtube',
-                            video_url: aw.video_url_snapshot ?? '',
-                            thumbnail_url: null,
-                            is_published: true,
-                            created_by: null,
-                            created_at: '',
-                            updated_at: '',
-                          })
-                        }
-                      />
-                    ) : (
-                      <Button
-                        size="sm"
-                        label="Done"
-                        onPress={() =>
-                          void logWorkout(
-                            {
-                              id: aw.video_id ?? '',
+                        {aw.description ? (
+                          <Text style={styles.metaText}>{aw.description}</Text>
+                        ) : null}
+                        {aw.instructions ? (
+                          <Text style={[styles.metaText, { color: '#334155', marginTop: 2 }]}>
+                            {aw.instructions}
+                          </Text>
+                        ) : null}
+                      </View>
+                      {existing ? (
+                        <View style={styles.statusActions}>
+                          <Badge
+                            variant={existing.status === 'done' ? 'success' : 'warning'}
+                            label={existing.status === 'done' ? 'Done' : 'Skipped'}
+                          />
+                          <Pressable
+                            onPress={() => confirmRemoveLog(existing)}
+                            hitSlop={8}
+                            accessibilityLabel={`Remove ${aw.video_title_snapshot}`}
+                            style={styles.removeIconBtn}
+                          >
+                            <X size={13} color="#64748B" />
+                          </Pressable>
+                        </View>
+                      ) : aw.video_url_snapshot ? (
+                        <Button
+                          size="sm"
+                          label="Start"
+                          onPress={() =>
+                            setActiveVideo({
+                              id: aw.video_id ?? aw.id,
                               title: aw.video_title_snapshot,
                               description: aw.description ?? null,
                               category: aw.category_snapshot ?? 'mobility',
@@ -373,81 +407,84 @@ export default function WorkoutsTabScreen() {
                               duration_secs: aw.duration_secs,
                               suitable_from_week: 0,
                               source_type: 'youtube',
-                              video_url: '',
+                              video_url: aw.video_url_snapshot ?? '',
                               thumbnail_url: null,
                               is_published: true,
                               created_by: null,
                               created_at: '',
                               updated_at: '',
-                            },
-                            'done'
-                          )
-                        }
-                      />
-                    )}
-                  </View>
-                );
-              })}
-            </Card>
-          )}
-
-          <Card style={styles.cardGap}>
-            <View style={styles.between}>
-              <Text style={styles.cardTitle}>Today&apos;s workout log</Text>
-              <Button size="sm" variant="outline" label="Videos" onPress={() => setMode('library')} />
-            </View>
-            {todayLogs.length === 0 ? (
-              <Text style={styles.metaText}>
-                No workouts logged today yet. Open Videos to start one.
-              </Text>
-            ) : (
-              todayLogs.map((log) => (
-                <View key={log.id} style={styles.logRow}>
-                  <View style={{ flex: 1 }}>
-                    <View style={styles.rowWrap}>
-                      <Text style={styles.entryName}>{log.video_title_snapshot}</Text>
-                      <Badge
-                        variant={log.status === 'done' ? 'success' : 'warning'}
-                        label={log.status === 'done' ? 'Done' : 'Skipped'}
-                      />
+                            })
+                          }
+                        />
+                      ) : (
+                        <Button
+                          size="sm"
+                          label="Done"
+                          onPress={() =>
+                            void logWorkout(
+                              {
+                                id: aw.video_id ?? '',
+                                title: aw.video_title_snapshot,
+                                description: aw.description ?? null,
+                                category: aw.category_snapshot ?? 'mobility',
+                                intensity: aw.intensity_snapshot ?? 'easy',
+                                duration_secs: aw.duration_secs,
+                                suitable_from_week: 0,
+                                source_type: 'youtube',
+                                video_url: '',
+                                thumbnail_url: null,
+                                is_published: true,
+                                created_by: null,
+                                created_at: '',
+                                updated_at: '',
+                              },
+                              'done'
+                            )
+                          }
+                        />
+                      )}
                     </View>
-                    <Text style={styles.metaText}>{formatDuration(log.duration_secs)}</Text>
-                  </View>
-                  <Pressable onPress={() => undoLog(log)} style={styles.undoBtn}>
-                    <Undo2 size={13} color={palette.mutedForeground} />
-                    <Text style={styles.undoText}>Undo</Text>
-                  </Pressable>
-                </View>
-              ))
-            )}
-          </Card>
+                  );
+                })}
 
-          <SegmentedControl<ProgressPeriod>
-            value={period}
-            onChange={setPeriod}
-            options={[
-              { value: 'weekly', label: 'Weekly' },
-              { value: 'monthly', label: 'Monthly' },
-            ]}
-          />
-          <Card style={styles.cardGap}>
-            <Text style={styles.cardTitle}>
-              {period === 'weekly' ? 'Weekly' : 'Monthly'} workout minutes
-            </Text>
-            <BarChart
-              data={period === 'weekly' ? weeklyBars : monthlyBars}
-              barWidth={22}
-              spacing={16}
-              roundedTop
-              frontColor={palette.primary}
-              noOfSections={4}
-              height={160}
-              rulesColor="#E2E8F0"
-              xAxisColor="#E2E8F0"
-              yAxisColor="transparent"
-              yAxisTextStyle={{ color: '#64748B', fontSize: 10 }}
-              xAxisLabelTextStyle={{ color: '#64748B', fontSize: 11 }}
-            />
+                {extraLogs.length > 0 && (
+                  <View style={styles.extraSection}>
+                    <Text style={styles.extraHeader}>Extra today</Text>
+                    {extraLogs.map((log) => (
+                      <View
+                        key={log.id}
+                        style={[
+                          styles.unifiedRow,
+                          log.status === 'done' && styles.unifiedRowDone,
+                          log.status === 'skipped' && styles.unifiedRowSkipped,
+                        ]}
+                      >
+                        <View style={{ flex: 1, paddingRight: 8, gap: 2 }}>
+                          <Text style={styles.entryName}>{log.video_title_snapshot}</Text>
+                          <Text style={styles.metaText}>
+                            Extra session · {formatDuration(log.duration_secs)}
+                          </Text>
+                        </View>
+                        <View style={styles.statusActions}>
+                          <Badge
+                            variant={log.status === 'done' ? 'success' : 'warning'}
+                            label={log.status === 'done' ? 'Done' : 'Skipped'}
+                          />
+                          <Pressable
+                            onPress={() => confirmRemoveLog(log)}
+                            hitSlop={8}
+                            accessibilityLabel={`Remove ${log.video_title_snapshot}`}
+                            style={styles.removeIconBtn}
+                          >
+                            <X size={13} color="#64748B" />
+                          </Pressable>
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                )}
+              </>
+            )}
           </Card>
         </View>
       ) : (
@@ -513,8 +550,8 @@ export default function WorkoutsTabScreen() {
                   {existing ? (
                     <Button
                       variant="outline"
-                      label={existing.status === 'done' ? 'Completed · Undo' : 'Skipped · Undo'}
-                      onPress={() => undoLog(existing)}
+                      label={existing.status === 'done' ? 'Completed — Remove' : 'Skipped — Remove'}
+                      onPress={() => confirmRemoveLog(existing)}
                     />
                   ) : (
                     <View style={{ flexDirection: 'row', gap: 8 }}>
@@ -640,6 +677,55 @@ const styles = StyleSheet.create({
   entryName: { fontSize: 14, fontWeight: '600', color: '#0F172A' },
   metaText: { fontSize: 11, color: '#64748B' },
   logRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#F8FAFC', borderRadius: 12, padding: 10 },
+  unifiedRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    justifyContent: 'space-between',
+    padding: 12,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#FFFFFF',
+    gap: 8,
+  },
+  unifiedRowDone: {
+    backgroundColor: '#F0FDF4',
+    borderColor: '#BBF7D0',
+  },
+  unifiedRowSkipped: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
+  },
+  statusActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  removeIconBtn: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    backgroundColor: 'rgba(15, 23, 42, 0.06)',
+  },
+  extraSection: {
+    marginTop: 4,
+    paddingTop: 10,
+    borderTopWidth: 1,
+    borderTopColor: '#E2E8F0',
+    gap: 8,
+  },
+  extraHeader: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#64748B',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+  },
+  loggedAction: { alignItems: 'flex-end', gap: 4 },
+  resetBtn: { paddingHorizontal: 4, paddingVertical: 2 },
+  resetText: { fontSize: 11, fontWeight: '600', color: '#64748B', textDecorationLine: 'underline' },
   undoBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 5, borderRadius: 8, backgroundColor: '#F1F5F9' },
   undoText: { fontSize: 11, fontWeight: '600', color: '#475569' },
   filterBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 10, paddingVertical: 6, borderRadius: 10, borderWidth: 1, borderColor: '#E2E8F0', backgroundColor: '#FFFFFF' },

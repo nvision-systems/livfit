@@ -12,6 +12,8 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     { url: `${baseUrl}/blog`, changeFrequency: 'weekly', priority: 0.9 },
     { url: `${baseUrl}/login`, changeFrequency: 'monthly', priority: 0.5 },
     { url: `${baseUrl}/signup`, changeFrequency: 'monthly', priority: 0.6 },
+    { url: `${baseUrl}/privacy`, changeFrequency: 'yearly', priority: 0.3 },
+    { url: `${baseUrl}/terms`, changeFrequency: 'yearly', priority: 0.3 },
   ];
 
   let articleEntries: { slug: string; date: string }[] = BLOG_ARTICLES.map((a) => ({

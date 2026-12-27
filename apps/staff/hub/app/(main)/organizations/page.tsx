@@ -28,8 +28,9 @@ export default function OrganizationsPage() {
     (async () => {
       const { data, error: dbError } = await supabase
         .from('organizations')
-        .select('*')
-        .order('created_at', { ascending: false });
+        .select('id, name, slug, is_active, created_at, updated_at')
+        .order('created_at', { ascending: false })
+        .limit(100);
       if (!active) return;
       if (dbError) setError(dbError.message);
       else setOrgs((data ?? []) as Organization[]);

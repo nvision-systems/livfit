@@ -5,7 +5,8 @@ module.exports = function (api) {
     overrides: [
       {
         // Prevent react-native-css/babel RC bug from rewriting react-native-web internals on Windows
-        exclude: /node_modules[\\/]react-native-web/,
+        exclude: (fileName) =>
+          typeof fileName === 'string' && /node_modules[\\/]react-native-web/.test(fileName),
         presets: ['nativewind/babel'],
       },
     ],

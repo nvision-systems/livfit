@@ -16,7 +16,7 @@ import {
   type WorkoutLogRecord,
   type WorkoutVideo,
 } from '@livfit/lib';
-import { CheckCircle2, Clock, Play, SkipForward, Undo2, X } from 'lucide-react';
+import { CheckCircle2, Clock, Play, SkipForward, X } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -283,6 +283,29 @@ export default function PatientWorkoutsPage() {
     }
   };
 
+  const confirmRemoveLog = (log: WorkoutLogRecord) => {
+    if (typeof window !== 'undefined' && !window.confirm(`Remove "${log.video_title_snapshot}" from today's log?`)) {
+      return;
+    }
+    void undoLog(log);
+  };
+
+  const assignedDoneCount = assigned.filter((a) =>
+    todayLogs.some(
+      (l) =>
+        ((a.video_id && l.video_id === a.video_id) ||
+          (!a.video_id && l.video_title_snapshot === a.video_title_snapshot)) &&
+        l.status === 'done'
+    )
+  ).length;
+  const extraLogs = todayLogs.filter(
+    (l) =>
+      !assigned.some(
+        (a) =>
+          (a.video_id && l.video_id === a.video_id) ||
+          (!a.video_id && l.video_title_snapshot === a.video_title_snapshot)
+      )
+  );
   const goalPct = weeklyTarget > 0 ? Math.min(100, Math.round((weeklyDoneCount / weeklyTarget) * 100)) : 0;
 
   return (
@@ -324,202 +347,212 @@ export default function PatientWorkoutsPage() {
 
       {mode === 'progress' ? (
         <div className="space-y-5">
-          {assigned.length > 0 && (
-            <Card className="border-border/60 shadow-sm">
-              <div className="flex items-center justify-between border-b border-border px-6 py-4">
-                <h2 className="text-base font-semibold text-foreground">Assigned routine</h2>
-                <Badge variant="secondary">
-                  {assigned.filter((a) => todayLogs.some((l) => l.video_id === a.video_id && l.status === 'done')).length}/{assigned.length} done today
-                </Badge>
-              </div>
-              <CardContent className="divide-y divide-border/70 p-0">
-                {assigned.map((aw) => {
-                  const existing = todayLogs.find(
-                    (l) =>
-                      (aw.video_id && l.video_id === aw.video_id) ||
-                      (!aw.video_id && l.video_title_snapshot === aw.video_title_snapshot)
-                  );
-                  return (
-                    <div key={aw.id} className="flex flex-wrap items-start justify-between gap-3 px-6 py-3.5">
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex flex-wrap items-center gap-2">
-                          <span className="text-sm font-semibold text-foreground">{aw.video_title_snapshot}</span>
-                          {aw.category_snapshot && (
-                            <Badge variant="outline" className="capitalize">
-                              {aw.category_snapshot.replace('_', ' ')}
-                            </Badge>
-                          )}
-                          {aw.sets_reps && <Badge variant="secondary">{aw.sets_reps}</Badge>}
-                          <span className="text-xs text-muted-foreground">{formatDuration(aw.duration_secs)}</span>
-                        </div>
-                        {aw.description && (
-                          <p className="text-xs text-muted-foreground">{aw.description}</p>
-                        )}
-                        {aw.instructions && (
-                          <p className="text-xs leading-relaxed text-foreground/85">{aw.instructions}</p>
-                        )}
-                      </div>
-                      {existing ? (
-                        <Button variant="outline" size="sm" className="gap-1 text-xs" onClick={() => undoLog(existing)}>
-                          <Undo2 className="h-3.5 w-3.5" />
-                          {existing.status === 'done' ? 'Done · Undo' : 'Skipped · Undo'}
-                        </Button>
-                      ) : aw.video_url_snapshot ? (
-                        <Button
-                          size="sm"
-                          className="gap-1.5"
-                          onClick={() =>
-                            setActiveVideo({
-                              video_id: aw.video_id ?? aw.id,
-                              title: aw.video_title_snapshot,
-                              video_url: aw.video_url_snapshot ?? '',
-                              duration_secs: aw.duration_secs,
-                              intensity: aw.intensity_snapshot,
-                              category: aw.category_snapshot,
-                            })
-                          }
-                        >
-                          <Play className="h-3.5 w-3.5" />
-                          Start
-                        </Button>
-                      ) : (
-                        <div className="flex gap-1.5">
-                          <Button
-                            size="sm"
-                            onClick={() =>
-                              void logWorkout(
-                                {
-                                  id: aw.video_id ?? '',
-                                  title: aw.video_title_snapshot,
-                                  description: aw.description ?? null,
-                                  category: aw.category_snapshot ?? 'mobility',
-                                  intensity: aw.intensity_snapshot ?? 'easy',
-                                  duration_secs: aw.duration_secs,
-                                  suitable_from_week: 0,
-                                  source_type: 'youtube',
-                                  video_url: '',
-                                  thumbnail_url: null,
-                                  is_published: true,
-                                  created_by: null,
-                                  created_at: '',
-                                  updated_at: '',
-                                },
-                                'done'
-                              )
-                            }
-                          >
-                            Done
-                          </Button>
-                          <Button
-                            size="sm"
-                            variant="outline"
-                            onClick={() =>
-                              void logWorkout(
-                                {
-                                  id: aw.video_id ?? '',
-                                  title: aw.video_title_snapshot,
-                                  description: aw.description ?? null,
-                                  category: aw.category_snapshot ?? 'mobility',
-                                  intensity: aw.intensity_snapshot ?? 'easy',
-                                  duration_secs: aw.duration_secs,
-                                  suitable_from_week: 0,
-                                  source_type: 'youtube',
-                                  video_url: '',
-                                  thumbnail_url: null,
-                                  is_published: true,
-                                  created_by: null,
-                                  created_at: '',
-                                  updated_at: '',
-                                },
-                                'skipped'
-                              )
-                            }
-                          >
-                            Skip
-                          </Button>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </CardContent>
-            </Card>
-          )}
-
           <Card className="border-border/60 shadow-sm">
-            <div className="flex items-center justify-between border-b border-border px-6 py-4">
-              <h2 className="text-base font-semibold text-foreground">Today&apos;s workout log</h2>
+            <div className="flex items-center justify-between gap-3 border-b border-border px-6 py-4">
+              <div>
+                <h2 className="text-base font-semibold text-foreground">Today&apos;s workouts</h2>
+                <p className="text-xs text-muted-foreground">
+                  {assigned.length > 0
+                    ? `${assignedDoneCount} of ${assigned.length} planned completed${extraLogs.length > 0 ? ` · ${extraLogs.length} extra` : ''}`
+                    : `${todayLogs.filter((l) => l.status === 'done').length} completed today`}
+                </p>
+              </div>
               <Button size="sm" variant="outline" onClick={() => setMode('library')}>
-                Browse videos
+                Videos
               </Button>
             </div>
-            <CardContent className="divide-y divide-border/70 p-0">
-              {todayLogs.length === 0 ? (
-                <div className="px-6 py-8 text-center text-sm text-muted-foreground">
-                  No workouts logged today yet. Open the <strong>Videos</strong> tab to start one.
+            <CardContent className="space-y-2.5 p-4 sm:p-5">
+              {assigned.length === 0 && todayLogs.length === 0 ? (
+                <div className="py-6 text-center text-sm text-muted-foreground">
+                  Nothing scheduled or logged yet today. Open the <strong>Videos</strong> tab to pick a recovery session.
                 </div>
               ) : (
-                todayLogs.map((log) => (
-                  <div key={log.id} className="flex flex-wrap items-center justify-between gap-3 px-6 py-3.5">
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-semibold text-foreground">{log.video_title_snapshot}</span>
-                        <Badge
-                          variant={log.status === 'done' ? 'secondary' : 'outline'}
-                          className={
-                            log.status === 'done'
-                              ? 'bg-emerald-50 text-emerald-700'
-                              : 'border-amber-300 bg-amber-50 text-amber-800'
-                          }
-                        >
-                          {log.status === 'done' ? 'Done' : 'Skipped'}
-                        </Badge>
+                <>
+                  {assigned.map((aw) => {
+                    const existing = todayLogs.find(
+                      (l) =>
+                        (aw.video_id && l.video_id === aw.video_id) ||
+                        (!aw.video_id && l.video_title_snapshot === aw.video_title_snapshot)
+                    );
+                    const rowTone =
+                      existing?.status === 'done'
+                        ? 'border-emerald-200 bg-emerald-50/60'
+                        : existing?.status === 'skipped'
+                          ? 'border-amber-200 bg-amber-50/60'
+                          : 'border-border bg-background';
+                    return (
+                      <div
+                        key={aw.id}
+                        className={`flex flex-wrap items-start justify-between gap-3 rounded-xl border p-3.5 ${rowTone}`}
+                      >
+                        <div className="min-w-0 flex-1 space-y-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-semibold text-foreground">{aw.video_title_snapshot}</span>
+                            {aw.category_snapshot && (
+                              <Badge variant="outline" className="capitalize">
+                                {aw.category_snapshot.replace('_', ' ')}
+                              </Badge>
+                            )}
+                            {aw.sets_reps && <Badge variant="secondary">{aw.sets_reps}</Badge>}
+                            <span className="text-xs text-muted-foreground">{formatDuration(aw.duration_secs)}</span>
+                          </div>
+                          {aw.description && (
+                            <p className="text-xs text-muted-foreground">{aw.description}</p>
+                          )}
+                          {aw.instructions && (
+                            <p className="text-xs leading-relaxed text-foreground/85">{aw.instructions}</p>
+                          )}
+                        </div>
+                        {existing ? (
+                          <div className="flex items-center gap-1.5">
+                            <Badge
+                              variant={existing.status === 'done' ? 'secondary' : 'outline'}
+                              className={
+                                existing.status === 'done'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'border-amber-300 bg-amber-100 text-amber-900'
+                              }
+                            >
+                              {existing.status === 'done' ? 'Done' : 'Skipped'}
+                            </Badge>
+                            <button
+                              type="button"
+                              onClick={() => confirmRemoveLog(existing)}
+                              aria-label={`Remove ${aw.video_title_snapshot}`}
+                              title="Remove from today's log"
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-slate-900/5 text-slate-600 transition hover:bg-slate-900/10 hover:text-slate-900"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        ) : aw.video_url_snapshot ? (
+                          <Button
+                            size="sm"
+                            className="gap-1.5"
+                            onClick={() =>
+                              setActiveVideo({
+                                video_id: aw.video_id ?? aw.id,
+                                title: aw.video_title_snapshot,
+                                video_url: aw.video_url_snapshot ?? '',
+                                duration_secs: aw.duration_secs,
+                                intensity: aw.intensity_snapshot,
+                                category: aw.category_snapshot,
+                              })
+                            }
+                          >
+                            <Play className="h-3.5 w-3.5" />
+                            Start
+                          </Button>
+                        ) : (
+                          <div className="flex gap-1.5">
+                            <Button
+                              size="sm"
+                              onClick={() =>
+                                void logWorkout(
+                                  {
+                                    id: aw.video_id ?? '',
+                                    title: aw.video_title_snapshot,
+                                    description: aw.description ?? null,
+                                    category: aw.category_snapshot ?? 'mobility',
+                                    intensity: aw.intensity_snapshot ?? 'easy',
+                                    duration_secs: aw.duration_secs,
+                                    suitable_from_week: 0,
+                                    source_type: 'youtube',
+                                    video_url: '',
+                                    thumbnail_url: null,
+                                    is_published: true,
+                                    created_by: null,
+                                    created_at: '',
+                                    updated_at: '',
+                                  },
+                                  'done'
+                                )
+                              }
+                            >
+                              Done
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              onClick={() =>
+                                void logWorkout(
+                                  {
+                                    id: aw.video_id ?? '',
+                                    title: aw.video_title_snapshot,
+                                    description: aw.description ?? null,
+                                    category: aw.category_snapshot ?? 'mobility',
+                                    intensity: aw.intensity_snapshot ?? 'easy',
+                                    duration_secs: aw.duration_secs,
+                                    suitable_from_week: 0,
+                                    source_type: 'youtube',
+                                    video_url: '',
+                                    thumbnail_url: null,
+                                    is_published: true,
+                                    created_by: null,
+                                    created_at: '',
+                                    updated_at: '',
+                                  },
+                                  'skipped'
+                                )
+                              }
+                            >
+                              Skip
+                            </Button>
+                          </div>
+                        )}
                       </div>
-                      <p className="text-xs text-muted-foreground">{formatDuration(log.duration_secs)}</p>
+                    );
+                  })}
+
+                  {extraLogs.length > 0 && (
+                    <div className="space-y-2 border-t border-border pt-3">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
+                        Extra today
+                      </p>
+                      {extraLogs.map((log) => (
+                        <div
+                          key={log.id}
+                          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border p-3.5 ${
+                            log.status === 'done'
+                              ? 'border-emerald-200 bg-emerald-50/60'
+                              : 'border-amber-200 bg-amber-50/60'
+                          }`}
+                        >
+                          <div>
+                            <div className="text-sm font-semibold text-foreground">{log.video_title_snapshot}</div>
+                            <p className="text-xs text-muted-foreground">
+                              Extra session · {formatDuration(log.duration_secs)}
+                            </p>
+                          </div>
+                          <div className="flex items-center gap-1.5">
+                            <Badge
+                              variant={log.status === 'done' ? 'secondary' : 'outline'}
+                              className={
+                                log.status === 'done'
+                                  ? 'bg-emerald-100 text-emerald-800'
+                                  : 'border-amber-300 bg-amber-100 text-amber-900'
+                              }
+                            >
+                              {log.status === 'done' ? 'Done' : 'Skipped'}
+                            </Badge>
+                            <button
+                              type="button"
+                              onClick={() => confirmRemoveLog(log)}
+                              aria-label={`Remove ${log.video_title_snapshot}`}
+                              title="Remove from today's log"
+                              className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-slate-900/5 text-slate-600 transition hover:bg-slate-900/10 hover:text-slate-900"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      ))}
                     </div>
-                    <Button variant="ghost" size="sm" className="gap-1.5 text-xs text-muted-foreground" onClick={() => undoLog(log)}>
-                      <Undo2 className="h-3.5 w-3.5" />
-                      Undo
-                    </Button>
-                  </div>
-                ))
+                  )}
+                </>
               )}
             </CardContent>
           </Card>
-
-          <div className="space-y-3">
-            <div className="flex gap-2">
-              {(['weekly', 'monthly'] as const).map((p) => (
-                <Button
-                  key={p}
-                  size="sm"
-                  variant={period === p ? 'secondary' : 'outline'}
-                  onClick={() => setPeriod(p)}
-                  className="capitalize"
-                >
-                  {p}
-                </Button>
-              ))}
-            </div>
-            <Card className="border-border/60 shadow-sm">
-              <CardContent className="p-6">
-                <p className="mb-4 text-sm font-semibold capitalize text-foreground">
-                  {period} workout minutes
-                </p>
-                <div className="h-64 w-full">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={period === 'weekly' ? weeklyData : monthlyData}>
-                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#E2E8F0" />
-                      <XAxis dataKey="label" tick={{ fontSize: 12 }} />
-                      <YAxis tick={{ fontSize: 12 }} />
-                      <Tooltip />
-                      <Bar dataKey="mins" fill="#0F5C5C" radius={[6, 6, 0, 0]} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-              </CardContent>
-            </Card>
-          </div>
         </div>
       ) : (
         <div className="space-y-4">
@@ -601,9 +634,8 @@ export default function PatientWorkoutsPage() {
                       <Badge variant="outline">Week {video.suitable_from_week}+</Badge>
                     </div>
                     {existing ? (
-                      <Button variant="outline" className="w-full gap-1.5" onClick={() => undoLog(existing)}>
-                        <Undo2 className="h-4 w-4" />
-                        {existing.status === 'done' ? 'Completed · Undo' : 'Skipped · Undo'}
+                      <Button variant="outline" className="w-full gap-1.5" onClick={() => confirmRemoveLog(existing)}>
+                        {existing.status === 'done' ? 'Completed — Remove' : 'Skipped — Remove'}
                       </Button>
                     ) : (
                       <div className="flex gap-2">

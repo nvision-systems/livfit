@@ -1,23 +1,29 @@
 import {
+  assignedWorkoutsRepo,
   checkinsRepo,
   dailyTargetsRepo,
   DEFAULT_DAILY_TARGET,
   foodLogsRepo,
   formatDisplayDate,
+  formatDuration,
+  getLocalDietReminders,
+  getLocalWorkoutReminders,
   isSupabaseConfigured,
   RED_FLAG_SYMPTOMS,
   supabase,
   SYMPTOM_OPTIONS,
   t,
+  workoutLogsRepo,
   type I18nKey,
   type UserOverview,
 } from '@livfit/lib';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import {
   Activity,
   AlertTriangle,
   Bell,
+  BookOpen,
   CheckCircle2,
   ChevronRight,
   Clock,
@@ -26,11 +32,15 @@ import {
   Flame,
   Heart,
   MessageSquare,
+  Phone,
   ShieldCheck,
   Utensils,
+  X,
 } from 'lucide-react-native';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
+  Linking,
+  Modal,
   NativeScrollEvent,
   NativeSyntheticEvent,
   Pressable,
@@ -40,7 +50,8 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import Svg, { Circle } from 'react-native-svg';
+import Svg, { Circle, Path } from 'react-native-svg';
+import { HomeProgressCard } from '../../components/HomeProgressCard';
 import { NEUTRALS, ROLE_PALETTES } from '../../constants/palette';
 import { getDevBypassRole } from '../../lib/devAuth';
 import { useMobileLocale } from '../../lib/locale';
@@ -75,6 +86,63 @@ export default function HomeDashboard() {
   const [symptoms, setSymptoms] = useState<string[]>([]);
   const [checkinSaved, setCheckinSaved] = useState(false);
   const [checkinSaving, setCheckinSaving] = useState(false);
+  const [sosOpen, setSosOpen] = useState(false);
+  const [emergencyContact, setEmergencyContact] = useState<string | null>(
+    usePreview ? (isDonorPreview ? '+919840099988' : '+919876500000') : null
+  );
+  const [nextWorkout, setNextWorkout] = useState<{ title: string; durationSecs: number } | null>(
+    usePreview ? { title: 'Morning Breathing', durationSecs: 600 } : null
+  );
+  const [todayWorkoutsDone, setTodayWorkoutsDone] = useState(usePreview ? 1 : 0);
+  const [todayWorkoutsTotal, setTodayWorkoutsTotal] = useState(usePreview ? 2 : 0);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [hasLocalReminder, setHasLocalReminder] = useState(false);
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+
+  const refreshBellBadge = useCallback(async () => {
+    if (usePreview) {
+      setUnreadCount(1);
+      setHasLocalReminder(false);
+      return;
+    }
+    try {
+      const { data: me } = await supabase.auth.getUser();
+      if (!me.user) return;
+      const [{ count }, dietReminders, workoutReminders] = await Promise.all([
+        supabase
+          .from('notifications')
+          .select('id', { count: 'exact', head: true })
+          .eq('user_id', me.user.id)
+          .eq('is_read', false),
+        Promise.resolve(
+          getLocalDietReminders({
+            loggedMealTypes: [],
+            saltG: saltVal,
+            fluidMl: fluidVal,
+            saltTargetG: targets.salt_g,
+            fluidTargetMl: targets.fluid_ml,
+          })
+        ),
+        Promise.resolve(
+          getLocalWorkoutReminders({
+            workoutsToday: todayWorkoutsDone,
+            workoutsThisWeek: workoutsDone,
+            weeklyWorkoutTarget: workoutsTarget,
+          })
+        ),
+      ]);
+      setUnreadCount(count ?? 0);
+      setHasLocalReminder(dietReminders.length > 0 || workoutReminders.length > 0);
+    } catch {
+      // Non-blocking badge check
+    }
+  }, [usePreview, calVal, saltVal, fluidVal, targets, todayWorkoutsDone, workoutsDone, workoutsTarget]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshBellBadge();
+    }, [refreshBellBadge])
+  );
 
   useEffect(() => {
     if (usePreview) return;
@@ -84,13 +152,50 @@ export default function HomeDashboard() {
       try {
         const { data: me } = await supabase.auth.getUser();
         if (!me.user || !active) return;
-        const [{ data: overview }, targetRow, dailyRows, todayCheckin] = await Promise.all([
-          supabase.from('v_user_overview').select('*').eq('id', me.user.id).maybeSingle(),
+        setCurrentUserId(me.user.id);
+        const [{ data: overview }, { data: profileRow }, targetRow, dailyRows, todayCheckin, assignedRows, todayWorkoutLogs] = await Promise.all([
+          supabase
+            .from('v_user_overview')
+            .select('full_name, role, weeks_since_surgery, latest_meld_score, workouts_this_week, weekly_workout_target')
+            .eq('id', me.user.id)
+            .maybeSingle(),
+          supabase.from('profiles').select('emergency_contact').eq('id', me.user.id).maybeSingle(),
           dailyTargetsRepo.getForUser(me.user.id),
           foodLogsRepo.getDailyTotals(me.user.id, today, today),
           checkinsRepo.getByDate(me.user.id, today).catch(() => null),
+          assignedWorkoutsRepo.listForPatient(me.user.id).catch(() => []),
+          workoutLogsRepo.listByDate(me.user.id, today).catch(() => []),
         ]);
         if (!active) return;
+        const pending = assignedRows.find(
+          (aw) =>
+            !todayWorkoutLogs.some(
+              (l) =>
+                (aw.video_id && l.video_id === aw.video_id) ||
+                (!aw.video_id && l.video_title_snapshot === aw.video_title_snapshot)
+            )
+        );
+        setNextWorkout(
+          pending
+            ? { title: pending.video_title_snapshot, durationSecs: pending.duration_secs }
+            : null
+        );
+        setTodayWorkoutsTotal(assignedRows.length);
+        setTodayWorkoutsDone(
+          assignedRows.length > 0
+            ? assignedRows.filter((aw) =>
+                todayWorkoutLogs.some(
+                  (l) =>
+                    ((aw.video_id && l.video_id === aw.video_id) ||
+                      (!aw.video_id && l.video_title_snapshot === aw.video_title_snapshot)) &&
+                    l.status === 'done'
+                )
+              ).length
+            : todayWorkoutLogs.filter((l) => l.status === 'done').length
+        );
+        if (profileRow?.emergency_contact) {
+          setEmergencyContact(String(profileRow.emergency_contact));
+        }
         if (todayCheckin) {
           setSymptoms(todayCheckin.symptoms ?? []);
           setCheckinSaved(true);
@@ -184,6 +289,34 @@ export default function HomeDashboard() {
     `${todayDate.getFullYear()}-${String(todayDate.getMonth() + 1).padStart(2, '0')}-${String(todayDate.getDate()).padStart(2, '0')}`
   );
 
+  const protPct =
+    targets.protein_g > 0 ? Math.min(100, Math.round((protVal / targets.protein_g) * 100)) : 0;
+  const fluidPct =
+    targets.fluid_ml > 0 ? Math.min(100, Math.round((fluidVal / targets.fluid_ml) * 100)) : 0;
+
+  // 220-degree rounded gauge geometry (center 60,56, radius 44)
+  const gCx = 60;
+  const gCy = 56;
+  const gR = 44;
+  const gStartDeg = 160;
+  const gSweepDeg = 220;
+  const degToRad = (d: number) => (d * Math.PI) / 180;
+  const polar = (deg: number) => ({
+    x: gCx + gR * Math.cos(degToRad(deg)),
+    y: gCy + gR * Math.sin(degToRad(deg)),
+  });
+  const gStart = polar(gStartDeg);
+  const gEnd = polar(gStartDeg + gSweepDeg);
+  const gaugePath = `M ${gStart.x.toFixed(2)} ${gStart.y.toFixed(2)} A ${gR} ${gR} 0 1 1 ${gEnd.x.toFixed(2)} ${gEnd.y.toFixed(2)}`;
+  const gaugeArcLen = (gSweepDeg / 360) * 2 * Math.PI * gR;
+
+  const todayWorkoutPct =
+    todayWorkoutsTotal > 0
+      ? Math.min(100, Math.round((todayWorkoutsDone / todayWorkoutsTotal) * 100))
+      : todayWorkoutsDone > 0
+        ? 100
+        : 0;
+
   const metricCards = [
     {
       key: 'calories',
@@ -191,9 +324,12 @@ export default function HomeDashboard() {
       value: `${calVal}`,
       unit: 'kcal',
       sub: `of ${targets.calories_kcal}`,
+      pct: calPct,
       icon: Flame,
       color: palette.primary,
       bg: palette.secondary,
+      fullWidth: false,
+      route: '/(tabs)/nutrition' as const,
     },
     {
       key: 'protein',
@@ -201,9 +337,12 @@ export default function HomeDashboard() {
       value: `${protVal}`,
       unit: 'g',
       sub: `of ${targets.protein_g}g`,
+      pct: protPct,
       icon: Utensils,
       color: NEUTRALS.success,
       bg: NEUTRALS.successBg,
+      fullWidth: false,
+      route: '/(tabs)/nutrition' as const,
     },
     {
       key: 'salt',
@@ -211,9 +350,12 @@ export default function HomeDashboard() {
       value: `${saltVal}`,
       unit: 'g',
       sub: `max ${targets.salt_g}g`,
+      pct: saltPct,
       icon: Activity,
       color: saltPct >= 100 ? NEUTRALS.danger : NEUTRALS.warning,
       bg: saltPct >= 100 ? NEUTRALS.dangerBg : NEUTRALS.warningBg,
+      fullWidth: false,
+      route: '/(tabs)/nutrition' as const,
     },
     {
       key: 'fluid',
@@ -221,9 +363,25 @@ export default function HomeDashboard() {
       value: `${fluidVal}`,
       unit: 'ml',
       sub: `of ${targets.fluid_ml}ml`,
+      pct: fluidPct,
       icon: Droplets,
       color: NEUTRALS.fluid,
       bg: NEUTRALS.fluidBg,
+      fullWidth: false,
+      route: '/(tabs)/nutrition' as const,
+    },
+    {
+      key: 'workouts',
+      label: 'Workouts Today',
+      value: todayWorkoutsTotal > 0 ? `${todayWorkoutsDone}/${todayWorkoutsTotal}` : `${todayWorkoutsDone}`,
+      unit: todayWorkoutsTotal > 0 ? 'done' : 'logged',
+      sub: nextWorkout ? `Next: ${nextWorkout.title}` : `${workoutsDone}/${workoutsTarget} this week`,
+      pct: todayWorkoutPct,
+      icon: Dumbbell,
+      color: palette.primary,
+      bg: palette.secondary,
+      fullWidth: true,
+      route: '/(tabs)/workout' as const,
     },
   ];
 
@@ -275,11 +433,42 @@ export default function HomeDashboard() {
 
             <View style={styles.heroRight}>
               <Pressable
+                onPress={() => {
+                  setSosOpen(true);
+                  if (isSupabaseConfigured && !bypassRole) {
+                    void supabase.auth.getUser().then(({ data: me }) => {
+                      if (!me.user) return;
+                      void supabase
+                        .from('profiles')
+                        .select('emergency_contact')
+                        .eq('id', me.user.id)
+                        .maybeSingle()
+                        .then(({ data }) => {
+                          setEmergencyContact(data?.emergency_contact ? String(data.emergency_contact) : null);
+                        });
+                    });
+                  }
+                }}
+                style={styles.sosBtn}
+                accessibilityLabel="Emergency SOS"
+              >
+                <Text style={styles.sosBtnText}>SOS</Text>
+              </Pressable>
+              <Pressable
                 onPress={() => router.push('/notifications')}
                 style={styles.circleIconBtn}
                 accessibilityLabel="Notifications"
               >
                 <Bell size={18} color="#0F172A" />
+                {unreadCount > 0 ? (
+                  <View style={styles.bellCountBadge}>
+                    <Text style={styles.bellCountText}>
+                      {unreadCount > 9 ? '9+' : unreadCount}
+                    </Text>
+                  </View>
+                ) : hasLocalReminder ? (
+                  <View style={styles.bellDotBadge} />
+                ) : null}
               </Pressable>
 
               <Pressable
@@ -333,147 +522,75 @@ export default function HomeDashboard() {
           </Pressable>
         </LinearGradient>
 
-        {/* Health Metrics Horizontal Carousel */}
+        {/* Health Metrics 2x2 Gauge Grid */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
             <Text style={styles.sectionTitle}>Health Metrics</Text>
-            <Pressable onPress={() => router.push('/(tabs)/nutrition')}>
-              <Text style={[styles.sectionLink, { color: palette.primary }]}>See All</Text>
-            </Pressable>
           </View>
 
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.carouselContent}
-            snapToInterval={164}
-            decelerationRate="fast"
-            onScroll={handleMetricsScroll}
-            scrollEventThrottle={16}
-          >
+          <View style={styles.metricsGrid}>
             {metricCards.map((item) => {
-              const Icon = item.icon;
+              const clamped = Math.max(0, Math.min(100, item.pct));
+              const dashOffset = gaugeArcLen * (1 - clamped / 100);
+              const knob = polar(gStartDeg + (gSweepDeg * clamped) / 100);
+              const isOver = item.pct >= 100 && item.key === 'salt';
               return (
                 <Pressable
                   key={item.key}
-                  onPress={() => router.push('/(tabs)/nutrition')}
-                  style={styles.metricCard}
+                  onPress={() => router.push(item.route)}
+                  style={[
+                    styles.metricCard,
+                    styles.gaugeCard,
+                    item.fullWidth ? styles.fullWidthCard : styles.gridCard,
+                  ]}
                 >
-                  <View style={[styles.metricIconWrap, { backgroundColor: item.bg }]}>
-                    <Icon size={20} color={item.color} strokeWidth={2.2} />
+                  <View style={styles.gaugeWrap}>
+                    <Svg width={132} height={84} viewBox="0 0 120 78">
+                      <Path
+                        d={gaugePath}
+                        stroke={item.bg}
+                        strokeWidth={11}
+                        strokeLinecap="round"
+                        fill="none"
+                      />
+                      <Path
+                        d={gaugePath}
+                        stroke={item.color}
+                        strokeWidth={11}
+                        strokeLinecap="round"
+                        fill="none"
+                        strokeDasharray={`${gaugeArcLen} ${gaugeArcLen}`}
+                        strokeDashoffset={dashOffset}
+                      />
+                      {clamped > 0 && (
+                        <Circle
+                          cx={knob.x}
+                          cy={knob.y}
+                          r={6}
+                          fill="#FFFFFF"
+                          stroke={item.color}
+                          strokeWidth={3.5}
+                        />
+                      )}
+                    </Svg>
+                    <View style={styles.gaugeCenter}>
+                      <Text style={styles.gaugeValue}>{item.value}</Text>
+                      <Text style={styles.gaugeUnit}>{item.unit}</Text>
+                    </View>
                   </View>
-                  <View style={styles.metricValueRow}>
-                    <Text style={styles.metricValue}>{item.value}</Text>
-                    <Text style={styles.metricUnit}>{item.unit}</Text>
+
+                  <Text style={styles.gaugeLabel}>{item.label}</Text>
+                  <View style={styles.gaugeFooter}>
+                    <Text style={styles.metricSub}>{item.sub}</Text>
+                    <View style={[styles.pctPill, { backgroundColor: item.bg }]}>
+                      <Text style={[styles.pctPillText, { color: item.color }]}>
+                        {isOver ? 'Over' : `${clamped}%`}
+                      </Text>
+                    </View>
                   </View>
-                  <Text style={styles.metricLabel}>{item.label}</Text>
-                  <Text style={styles.metricSub}>{item.sub}</Text>
                 </Pressable>
               );
             })}
-          </ScrollView>
-
-          {/* Carousel Pagination Dots */}
-          <View style={styles.dotsRow}>
-            {metricCards.map((item, idx) => {
-              const active = idx === activeMetricIdx;
-              return (
-                <View
-                  key={item.key}
-                  style={[
-                    styles.dot,
-                    active
-                      ? { width: 20, backgroundColor: palette.primary }
-                      : { width: 6, backgroundColor: '#CBD5E1' },
-                  ]}
-                />
-              );
-            })}
-          </View>
-        </View>
-
-        {/* Activity Card (matches reference right-aligned ring) */}
-        <View style={styles.section}>
-          <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Activity</Text>
-            <Pressable onPress={() => router.push('/(tabs)/workout')}>
-              <Text style={[styles.sectionLink, { color: palette.primary }]}>See All</Text>
-            </Pressable>
-          </View>
-
-          <View style={styles.activityCard}>
-            <Pressable
-              onPress={() => router.push('/(tabs)/workout')}
-              style={styles.activityTop}
-            >
-              <View style={{ flex: 1, gap: 3 }}>
-                <Text style={styles.activityTitle}>
-                  {remainingWorkouts === 0
-                    ? 'Weekly Goal Reached'
-                    : workoutsDone > 0
-                      ? 'Active Recovery'
-                      : 'Start Today'}
-                </Text>
-                <Text style={styles.activitySub}>
-                  {remainingWorkouts === 0
-                    ? 'Great consistency this week!'
-                    : `You need ${remainingWorkouts} more session${remainingWorkouts === 1 ? '' : 's'} this week`}
-                </Text>
-              </View>
-
-              <View style={styles.ringWrap}>
-                <Svg width={56} height={56}>
-                  <Circle
-                    cx={28}
-                    cy={28}
-                    r={ringR}
-                    stroke="#E2E8F0"
-                    strokeWidth={4.5}
-                    fill="none"
-                  />
-                  <Circle
-                    cx={28}
-                    cy={28}
-                    r={ringR}
-                    stroke={palette.primary}
-                    strokeWidth={4.5}
-                    fill="none"
-                    strokeDasharray={`${ringC}`}
-                    strokeDashoffset={ringC - (ringC * workoutPct) / 100}
-                    strokeLinecap="round"
-                    transform="rotate(-90 28 28)"
-                  />
-                </Svg>
-                <Text style={[styles.ringLabel, { color: palette.primary }]}>
-                  {workoutsDone}/{workoutsTarget}
-                </Text>
-              </View>
-            </Pressable>
-
-            <View style={styles.cardDivider} />
-
-            <Pressable
-              onPress={() => router.push('/(tabs)/workout')}
-              style={styles.sessionRow}
-            >
-              <View style={[styles.sessionIcon, { backgroundColor: palette.secondary }]}>
-                <Dumbbell size={18} color={palette.primary} />
-              </View>
-              <View style={{ flex: 1, gap: 3 }}>
-                <Text style={styles.sessionTitle}>Guided Recovery Routine</Text>
-                <View style={styles.metaRow}>
-                  <View style={styles.metaItem}>
-                    <Clock size={12} color="#64748B" />
-                    <Text style={styles.metaText}>YouTube Unlisted</Text>
-                  </View>
-                  <View style={styles.metaItem}>
-                    <Flame size={12} color="#D97706" />
-                    <Text style={styles.metaText}>Safe for week {weeksPostOp ?? '—'}</Text>
-                  </View>
-                </View>
-              </View>
-              <ChevronRight size={18} color="#94A3B8" />
-            </Pressable>
           </View>
         </View>
 
@@ -550,6 +667,12 @@ export default function HomeDashboard() {
           </View>
         </View>
 
+        {/* Progress & Trends (moved from Diet & Workouts) */}
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Progress &amp; Trends</Text>
+          <HomeProgressCard accentColor={palette.primary} userId={currentUserId} />
+        </View>
+
         {/* Care Team Quick Card */}
         <View style={styles.section}>
           <Pressable
@@ -565,8 +688,97 @@ export default function HomeDashboard() {
             </View>
             <ChevronRight size={18} color="#94A3B8" />
           </Pressable>
+
+          <Pressable
+            onPress={() =>
+              void Linking.openURL(`${process.env.EXPO_PUBLIC_SITE_URL || 'https://livfit.app'}/blog`)
+            }
+            style={styles.careCard}
+          >
+            <View style={[styles.metricIconWrap, { backgroundColor: '#F1F5F9' }]}>
+              <BookOpen size={18} color="#334155" />
+            </View>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.sessionTitle}>Recovery Guides &amp; Blog</Text>
+              <Text style={styles.activitySub}>Read tips from your care team</Text>
+            </View>
+            <ChevronRight size={18} color="#94A3B8" />
+          </Pressable>
         </View>
       </ScrollView>
+
+      {/* Emergency SOS Modal */}
+      <Modal
+        visible={sosOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setSosOpen(false)}
+      >
+        <View style={styles.sosBackdrop}>
+          <View style={styles.sosSheet}>
+            <View style={styles.sosHeader}>
+              <View style={styles.sosTitleRow}>
+                <View style={styles.sosIconCircle}>
+                  <AlertTriangle size={18} color={NEUTRALS.danger} />
+                </View>
+                <Text style={styles.sosTitle}>Emergency Help (SOS)</Text>
+              </View>
+              <Pressable onPress={() => setSosOpen(false)} hitSlop={8}>
+                <X size={20} color="#64748B" />
+              </Pressable>
+            </View>
+
+            <Text style={styles.sosSubtitle}>
+              Seek immediate care for high fever, severe belly pain, yellowing skin/eyes,
+              confusion, sudden swelling, or vomiting blood.
+            </Text>
+
+            <Pressable
+              onPress={() => void Linking.openURL('tel:112')}
+              style={styles.sosPrimaryBtn}
+            >
+              <Phone size={18} color="#FFFFFF" />
+              <Text style={styles.sosPrimaryText}>Call Emergency (112)</Text>
+            </Pressable>
+
+            {emergencyContact ? (
+              <Pressable
+                onPress={() => void Linking.openURL(`tel:${emergencyContact}`)}
+                style={styles.sosSecondaryBtn}
+              >
+                <Phone size={17} color="#0F172A" />
+                <Text style={styles.sosSecondaryText}>
+                  Call Emergency Contact ({emergencyContact})
+                </Text>
+              </Pressable>
+            ) : (
+              <Pressable
+                onPress={() => {
+                  setSosOpen(false);
+                  router.push('/(tabs)/profile');
+                }}
+                style={styles.sosSecondaryBtn}
+              >
+                <Phone size={17} color="#64748B" />
+                <Text style={styles.sosSecondaryText}>Add Emergency Contact in Profile</Text>
+              </Pressable>
+            )}
+
+            <Pressable
+              onPress={() => {
+                setSosOpen(false);
+                router.push('/(tabs)/chat');
+              }}
+              style={[styles.sosSecondaryBtn, { borderColor: palette.border, backgroundColor: palette.secondary }]}
+            >
+              <MessageSquare size={17} color={palette.primary} />
+              <Text style={[styles.sosSecondaryText, { color: palette.primary }]}>
+                Message Care Team
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      </Modal>
     </SafeAreaView>
   );
 }
@@ -583,10 +795,10 @@ const styles = StyleSheet.create({
     paddingBottom: 28,
   },
   hero: {
-    paddingHorizontal: 20,
+    paddingHorizontal: 14,
     paddingTop: 14,
-    paddingBottom: 20,
-    gap: 18,
+    paddingBottom: 16,
+    gap: 14,
   },
   heroTop: {
     flexDirection: 'row',
@@ -621,6 +833,123 @@ const styles = StyleSheet.create({
     fontSize: 24,
     fontWeight: '700',
     letterSpacing: -0.4,
+  },
+  bellCountBadge: {
+    position: 'absolute',
+    top: -3,
+    right: -4,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#BE123C',
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
+  bellCountText: {
+    color: '#FFFFFF',
+    fontSize: 10,
+    fontWeight: '800',
+    lineHeight: 12,
+  },
+  bellDotBadge: {
+    position: 'absolute',
+    top: 2,
+    right: 2,
+    width: 9,
+    height: 9,
+    borderRadius: 4.5,
+    backgroundColor: '#BE123C',
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+  },
+  sosBtn: {
+    backgroundColor: '#BE123C',
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: 'rgba(255,255,255,0.65)',
+  },
+  sosBtnText: {
+    color: '#FFFFFF',
+    fontSize: 12,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
+  sosBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.55)',
+    justifyContent: 'center',
+    padding: 20,
+  },
+  sosSheet: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 24,
+    padding: 20,
+    gap: 12,
+  },
+  sosHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  sosTitleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+  },
+  sosIconCircle: {
+    width: 34,
+    height: 34,
+    borderRadius: 17,
+    backgroundColor: '#FFF1F2',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sosTitle: {
+    fontSize: 17,
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  sosSubtitle: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: '#475569',
+  },
+  sosPrimaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    backgroundColor: '#BE123C',
+    borderRadius: 14,
+    paddingVertical: 14,
+    marginTop: 4,
+  },
+  sosPrimaryText: {
+    color: '#FFFFFF',
+    fontSize: 15,
+    fontWeight: '800',
+  },
+  sosSecondaryBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    borderRadius: 14,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    backgroundColor: '#F8FAFC',
+  },
+  sosSecondaryText: {
+    color: '#0F172A',
+    fontSize: 13,
+    fontWeight: '700',
   },
   heroRight: {
     flexDirection: 'row',
@@ -713,14 +1042,14 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   section: {
-    marginTop: 18,
-    gap: 12,
+    marginTop: 14,
+    paddingHorizontal: 14,
+    gap: 10,
   },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
   },
   sectionTitle: {
     fontSize: 16,
@@ -744,6 +1073,82 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: '#F1F5F9',
     boxShadow: '0px 4px 14px rgba(15, 23, 42, 0.04)',
+  },
+  metricsGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  fullWidthCard: {
+    width: '100%',
+    minHeight: 152,
+    justifyContent: 'center',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#FFFFFF',
+    boxShadow: '0 2px 10px rgba(15, 23, 42, 0.05)',
+  },
+  gridCard: {
+    width: '48%',
+    flexGrow: 1,
+    minHeight: 164,
+    justifyContent: 'center',
+    borderRadius: 20,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    backgroundColor: '#FFFFFF',
+    boxShadow: '0 2px 10px rgba(15, 23, 42, 0.05)',
+  },
+  gaugeCard: {
+    alignItems: 'center',
+    paddingVertical: 14,
+    paddingHorizontal: 12,
+  },
+  gaugeWrap: {
+    width: 132,
+    height: 84,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 2,
+  },
+  gaugeCenter: {
+    position: 'absolute',
+    bottom: 10,
+    alignItems: 'center',
+  },
+  gaugeValue: {
+    fontSize: 22,
+    fontWeight: '800',
+    color: '#0F172A',
+    letterSpacing: -0.5,
+  },
+  gaugeUnit: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: '#64748B',
+    marginTop: -3,
+  },
+  gaugeLabel: {
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0F172A',
+    marginTop: 2,
+  },
+  gaugeFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 4,
+  },
+  pctPill: {
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: 999,
+  },
+  pctPillText: {
+    fontSize: 10,
+    fontWeight: '800',
   },
   metricIconWrap: {
     width: 38,
@@ -789,13 +1194,12 @@ const styles = StyleSheet.create({
     borderRadius: 3,
   },
   activityCard: {
-    marginHorizontal: 20,
     backgroundColor: '#FFFFFF',
-    borderRadius: 22,
+    borderRadius: 20,
     borderWidth: 1,
     borderColor: '#F1F5F9',
-    padding: 16,
-    gap: 14,
+    padding: 14,
+    gap: 12,
     boxShadow: '0px 4px 14px rgba(15, 23, 42, 0.04)',
   },
   activityTop: {
@@ -845,7 +1249,6 @@ const styles = StyleSheet.create({
     color: '#0F172A',
   },
   careCard: {
-    marginHorizontal: 20,
     flexDirection: 'row',
     alignItems: 'center',
     gap: 12,
@@ -853,7 +1256,7 @@ const styles = StyleSheet.create({
     borderRadius: 20,
     borderWidth: 1,
     borderColor: '#F1F5F9',
-    padding: 16,
+    padding: 14,
     boxShadow: '0px 4px 14px rgba(15, 23, 42, 0.04)',
   },
   symptomWrap: {

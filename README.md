@@ -115,17 +115,7 @@ pnpm clean   # Remove build & cache folders (.next, .turbo, dist)
 ---
 
 ## Deployment
-
-### Vercel (2 Projects)
-1. **Patient Web:** Root Directory `apps/patient/web` — set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
-2. **Staff Hub:** Root Directory `apps/staff/hub` — set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`.
-- Enable **"Include source files outside of the Root Directory"** on both projects so they can resolve `packages/`.
-
-### Mobile (Expo EAS)
-```bash
-pnpm --filter @livfit/mobile exec eas build --platform android
-pnpm --filter @livfit/mobile exec eas build --platform ios
-```
+See [`DEPLOYMENT.md`](DEPLOYMENT.md) for Vercel setup, Supabase checklist, Android local/EAS APK builds, and iOS preview options (Expo Go, Simulator, Ad Hoc, TestFlight).
 
 ---
 

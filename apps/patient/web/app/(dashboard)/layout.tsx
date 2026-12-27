@@ -24,6 +24,31 @@ export default function DashboardLayout({
   const pathname = usePathname();
   const [role, setRole] = useState<string>("recipient");
   const [locale, setLocale] = useState<Locale>(DEFAULT_LOCALE);
+  const [unreadCount, setUnreadCount] = useState<number>(0);
+
+  useEffect(() => {
+    let active = true;
+    const loadUnread = async () => {
+      try {
+        const { isSupabaseConfigured, supabase } = await import("@livfit/lib");
+        if (!isSupabaseConfigured) return;
+        const { data: me } = await supabase.auth.getUser();
+        if (!me.user || !active) return;
+        const { count } = await supabase
+          .from("notifications")
+          .select("id", { count: "exact", head: true })
+          .eq("user_id", me.user.id)
+          .eq("is_read", false);
+        if (active) setUnreadCount(count ?? 0);
+      } catch {
+        // Non-blocking badge check
+      }
+    };
+    void loadUnread();
+    return () => {
+      active = false;
+    };
+  }, [pathname]);
 
   useEffect(() => {
     const syncLocale = () => {
@@ -103,9 +128,14 @@ export default function DashboardLayout({
           <Link
             href="/notifications"
             aria-label="Notifications"
-            className="flex h-10 w-10 items-center justify-center rounded-full text-slate-600 transition-colors hover:bg-slate-100"
+            className="relative flex h-10 w-10 items-center justify-center rounded-full text-slate-600 transition-colors hover:bg-slate-100"
           >
             <Bell className="h-5 w-5" />
+            {unreadCount > 0 && (
+              <span className="absolute right-1 top-1 flex h-[18px] min-w-[18px] items-center justify-center rounded-full border-2 border-white bg-rose-700 px-1 text-[10px] font-extrabold leading-none text-white">
+                {unreadCount > 9 ? "9+" : unreadCount}
+              </span>
+            )}
           </Link>
           <button
             type="button"

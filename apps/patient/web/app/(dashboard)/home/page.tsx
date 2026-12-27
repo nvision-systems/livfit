@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { Badge, Button, Card, CardContent, Input, Label } from '@livfit/ui';
+import { HomeProgressCard } from '../../../components/HomeProgressCard';
 import {
   checkinsRepo,
   dailyTargetsRepo,
@@ -17,13 +18,16 @@ import {
 import {
   Activity,
   AlertTriangle,
+  BookOpen,
   CheckCircle2,
   ChevronRight,
   Droplets,
   Dumbbell,
   Flame,
   MessageSquare,
+  Phone,
   Utensils,
+  X,
 } from 'lucide-react';
 
 export default function PatientHomePage() {
@@ -43,6 +47,11 @@ export default function PatientHomePage() {
   const [checkinTemp, setCheckinTemp] = useState('');
   const [checkinSaved, setCheckinSaved] = useState(false);
   const [checkinSaving, setCheckinSaving] = useState(false);
+  const [sosOpen, setSosOpen] = useState(false);
+  const [emergencyContact, setEmergencyContact] = useState<string | null>(
+    isSupabaseConfigured ? null : '+919876500000'
+  );
+  const [currentUserId, setCurrentUserId] = useState<string | null>(null);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
@@ -52,13 +61,22 @@ export default function PatientHomePage() {
       try {
         const { data: me } = await supabase.auth.getUser();
         if (!me.user || !active) return;
-        const [{ data: overview }, targetRow, dailyRows, todayCheckin] = await Promise.all([
-          supabase.from('v_user_overview').select('*').eq('id', me.user.id).maybeSingle(),
+        setCurrentUserId(me.user.id);
+        const [{ data: overview }, { data: profileRow }, targetRow, dailyRows, todayCheckin] = await Promise.all([
+          supabase
+            .from('v_user_overview')
+            .select('full_name, role, weeks_since_surgery, latest_meld_score, workouts_this_week, weekly_workout_target')
+            .eq('id', me.user.id)
+            .maybeSingle(),
+          supabase.from('profiles').select('emergency_contact').eq('id', me.user.id).maybeSingle(),
           dailyTargetsRepo.getForUser(me.user.id),
           foodLogsRepo.getDailyTotals(me.user.id, today, today),
           checkinsRepo.getByDate(me.user.id, today).catch(() => null),
         ]);
         if (!active) return;
+        if (profileRow?.emergency_contact) {
+          setEmergencyContact(String(profileRow.emergency_contact));
+        }
         if (todayCheckin) {
           setSymptoms(todayCheckin.symptoms ?? []);
           setCheckinWeight(todayCheckin.weight_kg != null ? String(todayCheckin.weight_kg) : '');
@@ -152,11 +170,35 @@ export default function PatientHomePage() {
             {weeksPostOp != null ? ` · Post-op Week ${weeksPostOp}` : ''}
           </p>
         </div>
-        {meldScore != null && (
-          <Badge variant="outline" className="self-start sm:self-auto">
-            MELD-Na {meldScore}
-          </Badge>
-        )}
+        <div className="flex items-center gap-2 self-start sm:self-auto">
+          {meldScore != null && (
+            <Badge variant="outline">
+              MELD-Na {meldScore}
+            </Badge>
+          )}
+          <Button
+            size="sm"
+            onClick={() => {
+              setSosOpen(true);
+              if (isSupabaseConfigured) {
+                void supabase.auth.getUser().then(({ data: me }) => {
+                  if (!me.user) return;
+                  void supabase
+                    .from('profiles')
+                    .select('emergency_contact')
+                    .eq('id', me.user.id)
+                    .maybeSingle()
+                    .then(({ data }) => {
+                      setEmergencyContact(data?.emergency_contact ? String(data.emergency_contact) : null);
+                    });
+                });
+              }
+            }}
+            className="rounded-full bg-rose-700 px-3.5 text-xs font-extrabold tracking-wider text-white hover:bg-rose-800"
+          >
+            SOS
+          </Button>
+        </div>
       </div>
 
       {/* Today's Nutrition Card */}
@@ -381,6 +423,26 @@ export default function PatientHomePage() {
         </CardContent>
       </Card>
 
+      {/* Progress & Trends (moved from Diet & Workouts) */}
+      <HomeProgressCard userId={currentUserId} />
+
+      {/* Recovery Guides & Blog Link */}
+      <Link
+        href="/blog"
+        className="flex items-center justify-between gap-3 rounded-2xl border border-border/60 bg-white px-5 py-4 shadow-sm transition hover:border-primary/30"
+      >
+        <div className="flex items-center gap-3">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
+            <BookOpen className="h-5 w-5" />
+          </div>
+          <div>
+            <p className="text-sm font-semibold text-foreground">Recovery Guides &amp; Blog</p>
+            <p className="text-xs text-muted-foreground">Read tips from your care team</p>
+          </div>
+        </div>
+        <ChevronRight className="h-4 w-4 text-muted-foreground" />
+      </Link>
+
       {/* Hydration Notice */}
       <div className="flex items-center gap-3 rounded-2xl border border-sky-200 bg-sky-50 px-5 py-4 text-sm text-sky-900">
         <Droplets className="h-5 w-5 shrink-0 text-sky-700" />
@@ -391,6 +453,75 @@ export default function PatientHomePage() {
           your salt limit.
         </p>
       </div>
+
+      {/* Emergency SOS Modal */}
+      {sosOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-4"
+          onClick={() => setSosOpen(false)}
+        >
+          <div
+            className="w-full max-w-md space-y-4 rounded-2xl bg-white p-6 shadow-xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-9 w-9 items-center justify-center rounded-full bg-rose-50 text-rose-700">
+                  <AlertTriangle className="h-5 w-5" />
+                </div>
+                <h2 className="text-lg font-bold text-slate-900">Emergency Help (SOS)</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSosOpen(false)}
+                className="rounded-lg p-1 text-slate-500 hover:bg-slate-100"
+                aria-label="Close"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <p className="text-sm leading-relaxed text-slate-600">
+              Seek immediate care for high fever, severe belly pain, yellowing skin/eyes,
+              confusion, sudden swelling, or vomiting blood.
+            </p>
+
+            <div className="space-y-2.5">
+              <a
+                href="tel:112"
+                className="flex w-full items-center justify-center gap-2 rounded-xl bg-rose-700 px-4 py-3 text-sm font-bold text-white hover:bg-rose-800"
+              >
+                <Phone className="h-4 w-4" /> Call Emergency (112)
+              </a>
+
+              {emergencyContact ? (
+                <a
+                  href={`tel:${emergencyContact}`}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-semibold text-slate-900 hover:bg-slate-100"
+                >
+                  <Phone className="h-4 w-4" /> Call Emergency Contact ({emergencyContact})
+                </a>
+              ) : (
+                <Link
+                  href="/profile"
+                  onClick={() => setSosOpen(false)}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-200 bg-slate-50 px-4 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-100"
+                >
+                  <Phone className="h-4 w-4" /> Add Emergency Contact in Profile
+                </Link>
+              )}
+
+              <Link
+                href="/messages"
+                onClick={() => setSosOpen(false)}
+                className="flex w-full items-center justify-center gap-2 rounded-xl border border-primary/20 bg-secondary px-4 py-2.5 text-sm font-semibold text-primary hover:opacity-90"
+              >
+                <MessageSquare className="h-4 w-4" /> Message Care Team
+              </Link>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

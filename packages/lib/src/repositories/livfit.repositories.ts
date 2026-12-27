@@ -398,7 +398,7 @@ export const dailyTargetsRepo = {
 
 export const meldRepo = {
   async listForUser(userId: string): Promise<MeldRecord[]> {
-    const { data, error } = await supabase.from('meld_records').select('*').eq('user_id', userId).order('recorded_at', { ascending: false });
+    const { data, error } = await supabase.from('meld_records').select('*').eq('user_id', userId).order('recorded_at', { ascending: false }).limit(50);
     if (error) throw error;
     return (data ?? []) as MeldRecord[];
   },

@@ -33,7 +33,7 @@ import {
   Trash2,
   X,
 } from 'lucide-react-native';
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { Alert, Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { BarChart } from 'react-native-gifted-charts';
 import { Badge, Button, Card, ProgressBar, SegmentedControl } from '../../../components/ui/primitives';
 import { NEUTRALS, ROLE_PALETTES } from '../../../constants/palette';
@@ -300,20 +300,36 @@ export default function DietTabScreen() {
     const current = entries.find((e) => e.id === id);
     if (!current) return;
     const nextQty = Math.max(0, Math.round(current.qty + delta));
-    if (isSupabaseConfigured) {
-      try {
-        if (nextQty === 0) await foodLogsRepo.remove(id);
-        else await foodLogsRepo.updateQuantity(id, nextQty);
-      } catch (err) {
-        console.error('Failed to update food log:', err);
-        return;
+    const applyUpdate = async () => {
+      if (isSupabaseConfigured) {
+        try {
+          if (nextQty === 0) await foodLogsRepo.remove(id);
+          else await foodLogsRepo.updateQuantity(id, nextQty);
+        } catch (err) {
+          console.error('Failed to update food log:', err);
+          return;
+        }
       }
+      setEntries((prev) => {
+        const next = prev.map((e) => (e.id === id ? { ...e, qty: nextQty } : e)).filter((e) => e.qty > 0);
+        if (!isSupabaseConfigured) setPreviewByDate((map) => ({ ...map, [dateKey]: next }));
+        return next;
+      });
+    };
+
+    if (nextQty === 0) {
+      Alert.alert(
+        'Remove food entry?',
+        `Remove "${current.name}" from this meal?`,
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Remove', style: 'destructive', onPress: () => void applyUpdate() },
+        ]
+      );
+      return;
     }
-    setEntries((prev) => {
-      const next = prev.map((e) => (e.id === id ? { ...e, qty: nextQty } : e)).filter((e) => e.qty > 0);
-      if (!isSupabaseConfigured) setPreviewByDate((map) => ({ ...map, [dateKey]: next }));
-      return next;
-    });
+
+    await applyUpdate();
   };
 
   const openCart = (mealType: MealType) => {
@@ -731,23 +747,13 @@ export default function DietTabScreen() {
 
   return (
     <ScrollView style={styles.screen} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      <SegmentedControl<DietMode>
-        value={mode}
-        onChange={setMode}
-        options={[
-          { value: 'log', label: 'Food Entry' },
-          { value: 'recall', label: 'Metrics' },
-        ]}
-      />
-
       {notice && (
         <View style={[styles.notice, { backgroundColor: palette.secondary, borderColor: palette.border }]}>
           <Text style={[styles.noticeText, { color: palette.primary }]}>{notice}</Text>
         </View>
       )}
 
-      {mode === 'log' && (
-        <>
+      <>
           {activePlan && (() => {
             const prog = getDietPlanProgress(activePlan);
             return (
@@ -800,126 +806,151 @@ export default function DietTabScreen() {
             </Pressable>
           </View>
 
-          <Card style={styles.cardGap}>
-            <View style={styles.between}>
-              <Text style={styles.cardTitle}>
-                Assigned vs Eaten <Text style={styles.metaText}>({assignedDayTotals.source})</Text>
+          {/* Compact daily nutrition strip (full trends live on Home) */}
+          <View style={styles.compactStrip}>
+            <View style={[styles.compactChip, { borderColor: palette.border, backgroundColor: palette.secondary }]}>
+              <Text style={[styles.compactChipLabel, { color: palette.primary }]}>Calories</Text>
+              <Text style={styles.compactChipVal}>
+                {Math.round(totals.calories_kcal)}/{Math.round(assignedDayTotals.kcal)}
               </Text>
             </View>
-
-            <View style={{ gap: 8 }}>
-              <View style={styles.compareRow}>
-                <Text style={styles.compareLabel}>Calories</Text>
-                <Text style={styles.compareVal}>
-                  {Math.round(totals.calories_kcal)} / {Math.round(assignedDayTotals.kcal)} kcal
-                </Text>
-              </View>
-              <ProgressBar value={totals.calories_kcal} max={assignedDayTotals.kcal} />
-
-              <View style={styles.compareRow}>
-                <Text style={styles.compareLabel}>Salt</Text>
-                <Text
-                  style={[
-                    styles.compareVal,
-                    saltRatio >= 1 && { color: NEUTRALS.danger },
-                    saltRatio >= 0.8 && saltRatio < 1 && { color: NEUTRALS.warning },
-                  ]}
-                >
-                  {totals.salt_g.toFixed(1)} / {assignedDayTotals.salt.toFixed(1)} g
-                  {saltRatio >= 1 ? ' · Over' : ` (${saltLeft.toFixed(1)}g left)`}
-                </Text>
-              </View>
-              <ProgressBar
-                value={totals.salt_g}
-                max={assignedDayTotals.salt}
-                color={saltRatio >= 1 ? NEUTRALS.danger : NEUTRALS.warning}
-              />
-
-              <View style={styles.compareRow}>
-                <Text style={styles.compareLabel}>Fluid</Text>
-                <Text
-                  style={[
-                    styles.compareVal,
-                    fluidRatio >= 1 && { color: NEUTRALS.danger },
-                    fluidRatio >= 0.8 && fluidRatio < 1 && { color: NEUTRALS.warning },
-                  ]}
-                >
-                  {Math.round(totals.fluid_ml)} / {Math.round(assignedDayTotals.fluid)} ml
-                  {fluidRatio >= 1 ? ' · Over' : ` (${Math.round(fluidLeft)}ml left)`}
-                </Text>
-              </View>
-              <ProgressBar
-                value={totals.fluid_ml}
-                max={assignedDayTotals.fluid}
-                color={fluidRatio >= 1 ? NEUTRALS.danger : NEUTRALS.fluid}
-              />
-            </View>
-
-            <View style={styles.chipWrap}>
-              <Badge variant="secondary" label={`Protein ${totals.protein_g.toFixed(1)}/${targets.protein_g}g`} />
-              <Badge variant="secondary" label={`Carbs ${totals.carbs_g.toFixed(0)}/${targets.carbs_g}g`} />
-              <Badge variant="secondary" label={`Fat ${totals.fat_g.toFixed(1)}/${targets.fat_g}g`} />
-            </View>
-
-            {(saltRatio >= 0.8 || fluidRatio >= 0.8) && (
-              <View
+            <View
+              style={[
+                styles.compactChip,
+                {
+                  borderColor: saltRatio >= 1 ? NEUTRALS.danger : saltRatio >= 0.8 ? NEUTRALS.warning : '#E2E8F0',
+                  backgroundColor: saltRatio >= 1 ? NEUTRALS.dangerBg : saltRatio >= 0.8 ? NEUTRALS.warningBg : '#FFFFFF',
+                },
+              ]}
+            >
+              <Text
                 style={[
-                  styles.alertBox,
-                  { backgroundColor: saltRatio >= 1 || fluidRatio >= 1 ? NEUTRALS.dangerBg : NEUTRALS.warningBg },
+                  styles.compactChipLabel,
+                  { color: saltRatio >= 1 ? NEUTRALS.danger : saltRatio >= 0.8 ? NEUTRALS.warning : '#475569' },
                 ]}
               >
-                <AlertTriangle
-                  size={14}
-                  color={saltRatio >= 1 || fluidRatio >= 1 ? NEUTRALS.danger : NEUTRALS.warning}
-                />
-                <Text
-                  style={[
-                    styles.alertText,
-                    { color: saltRatio >= 1 || fluidRatio >= 1 ? NEUTRALS.danger : NEUTRALS.warning },
-                  ]}
-                >
-                  {saltRatio >= 1
-                    ? 'Exceeded daily salt limit.'
-                    : saltRatio >= 0.8
-                    ? `Approaching salt limit (${saltLeft.toFixed(1)}g left).`
-                    : fluidRatio >= 1
-                    ? 'Exceeded daily fluid target.'
-                    : `Approaching fluid limit (${Math.round(fluidLeft)}ml left).`}
-                </Text>
-              </View>
-            )}
+                Salt
+              </Text>
+              <Text style={styles.compactChipVal}>
+                {totals.salt_g.toFixed(1)}/{assignedDayTotals.salt.toFixed(1)}g
+              </Text>
+            </View>
+            <View
+              style={[
+                styles.compactChip,
+                {
+                  borderColor: fluidRatio >= 1 ? NEUTRALS.danger : fluidRatio >= 0.8 ? NEUTRALS.warning : '#BAE6FD',
+                  backgroundColor: fluidRatio >= 1 ? NEUTRALS.dangerBg : fluidRatio >= 0.8 ? NEUTRALS.warningBg : '#F0F9FF',
+                },
+              ]}
+            >
+              <Text
+                style={[
+                  styles.compactChipLabel,
+                  { color: fluidRatio >= 1 ? NEUTRALS.danger : fluidRatio >= 0.8 ? NEUTRALS.warning : NEUTRALS.fluid },
+                ]}
+              >
+                Fluid
+              </Text>
+              <Text style={styles.compactChipVal}>
+                {Math.round(totals.fluid_ml)}/{Math.round(assignedDayTotals.fluid)}ml
+              </Text>
+            </View>
+          </View>
 
-            {!isFuture && (
-              <Button variant="outline" size="sm" onPress={handleQuickWater} style={styles.waterBtn}>
-                <Droplets size={14} color={NEUTRALS.fluid} />
-                <Text style={[styles.waterBtnText, { color: NEUTRALS.fluid }]}>+200 ml water</Text>
-              </Button>
-            )}
-          </Card>
-        </>
-      )}
+          {(saltRatio >= 0.8 || fluidRatio >= 0.8) && (
+            <View
+              style={[
+                styles.alertBox,
+                { backgroundColor: saltRatio >= 1 || fluidRatio >= 1 ? NEUTRALS.dangerBg : NEUTRALS.warningBg },
+              ]}
+            >
+              <AlertTriangle
+                size={14}
+                color={saltRatio >= 1 || fluidRatio >= 1 ? NEUTRALS.danger : NEUTRALS.warning}
+              />
+              <Text
+                style={[
+                  styles.alertText,
+                  { color: saltRatio >= 1 || fluidRatio >= 1 ? NEUTRALS.danger : NEUTRALS.warning },
+                ]}
+              >
+                {saltRatio >= 1
+                  ? 'Exceeded daily salt limit.'
+                  : saltRatio >= 0.8
+                  ? `Approaching salt limit (${saltLeft.toFixed(1)}g left).`
+                  : fluidRatio >= 1
+                  ? 'Exceeded daily fluid target.'
+                  : `Approaching fluid limit (${Math.round(fluidLeft)}ml left).`}
+              </Text>
+            </View>
+          )}
 
-      {mode === 'log' ? (
-        <View style={styles.listGap}>
+          {!isFuture && (
+            <Button variant="outline" size="sm" onPress={handleQuickWater} style={styles.waterBtn}>
+              <Droplets size={14} color={NEUTRALS.fluid} />
+              <Text style={[styles.waterBtnText, { color: NEUTRALS.fluid }]}>+200 ml water</Text>
+            </Button>
+          )}
+      </>
+
+      <View style={styles.listGap}>
           {MEAL_TYPE_OPTIONS.map((slot) => {
             const mealEntries = entries.filter((e) => e.meal_type === slot.value);
             const assignedItems = mealPlan.filter((m) => m.meal_type === slot.value);
+            const isEntryPlanned = (entry: LocalFoodEntry) =>
+              assignedItems.some(
+                (item) =>
+                  (entry.food_id && entry.food_id === item.food_id) ||
+                  entry.name.trim().toLowerCase() === item.food_name_snapshot.trim().toLowerCase()
+              );
+            const plannedEntries = mealEntries.filter(isEntryPlanned);
+            const extraEntries = mealEntries.filter((e) => !isEntryPlanned(e));
             const eatenCount = assignedItems.filter((m) => isPlanItemEaten(m, mealEntries)).length;
             const pendingCount = assignedItems.length - eatenCount;
             const mealKcal = mealEntries.reduce((sum, e) => sum + e.calories_kcal * e.qty, 0);
             const mealSalt = mealEntries.reduce((sum, e) => sum + e.salt_g * e.qty, 0);
             const mealFluid = mealEntries.reduce((sum, e) => sum + e.fluid_ml * e.qty, 0);
-            const slotAssigned = assignedItems.reduce(
-              (acc, item) => {
-                const lib = library.find((f) => f.id === item.food_id);
-                const qty = Number(item.quantity) || 1;
-                return {
-                  kcal: acc.kcal + Number(lib?.calories_kcal ?? 0) * qty,
-                  salt: acc.salt + Number(lib?.salt_g ?? 0) * qty,
-                  fluid: acc.fluid + Number(lib?.fluid_ml ?? 0) * qty,
-                };
-              },
-              { kcal: 0, salt: 0, fluid: 0 }
+
+            const renderMealEntry = (entry: LocalFoodEntry, planned: boolean) => (
+              <View
+                key={entry.id}
+                style={[styles.entryRowCard, planned ? styles.entryRowPlanned : styles.entryRowExtra]}
+              >
+                <View style={{ flex: 1, paddingRight: 8 }}>
+                  <View style={styles.entryTitleRow}>
+                    <Text style={styles.entryName}>
+                      {entry.name} ({entry.unit})
+                    </Text>
+                    <Badge variant={planned ? 'success' : 'secondary'} label={planned ? 'Eaten' : 'Extra'} />
+                    {entry.salt_g >= HIGH_SALT_PER_SERVING_G && <Badge variant="warning" label="High salt" />}
+                  </View>
+                  <Text style={styles.metaText}>
+                    {Math.round(entry.calories_kcal * entry.qty)} kcal · Salt {(entry.salt_g * entry.qty).toFixed(1)}g · Fluid {Math.round(entry.fluid_ml * entry.qty)}ml
+                  </Text>
+                </View>
+                <View style={styles.stepper}>
+                  {!isFuture && (
+                    <Pressable onPress={() => adjustQty(entry.id, -1)} style={styles.stepBtnMinus}>
+                      <Minus size={14} color={NEUTRALS.foreground} />
+                    </Pressable>
+                  )}
+                  <Text style={styles.stepQty}>{entry.qty}</Text>
+                  {!isFuture && (
+                    <>
+                      <Pressable
+                        onPress={() => adjustQty(entry.id, 1)}
+                        style={[styles.stepBtnPlus, { backgroundColor: palette.primary }]}
+                      >
+                        <Plus size={14} color="#FFFFFF" />
+                      </Pressable>
+                      <Pressable onPress={() => openEditEntry(entry)} style={styles.stepBtnMinus}>
+                        <Pencil size={13} color={palette.mutedForeground} />
+                      </Pressable>
+                    </>
+                  )}
+                </View>
+              </View>
             );
 
             return (
@@ -935,122 +966,49 @@ export default function DietTabScreen() {
                         />
                       )}
                     </View>
-                    <Text style={styles.metaText}>{Math.round(mealKcal)} kcal</Text>
+                    <Text style={styles.metaText}>
+                      {Math.round(mealKcal)} kcal · {mealSalt.toFixed(1)}g salt · {Math.round(mealFluid)}ml
+                    </Text>
                   </View>
-                  {!isFuture && (
-                    <Pressable
-                      onPress={() => openCart(slot.value)}
-                      style={[styles.addBtn, { backgroundColor: palette.primary }]}
-                    >
-                      <Plus size={12} color="#FFFFFF" />
-                      <Text style={styles.addBtnText}>Add</Text>
-                    </Pressable>
-                  )}
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                    {!isFuture && pendingCount > 0 && (
+                      <Pressable onPress={() => handleLogRemainingPlan(slot.value)} style={styles.logRemBtn}>
+                        <Text style={[styles.logRemText, { color: palette.primary }]}>
+                          Log planned
+                        </Text>
+                      </Pressable>
+                    )}
+                    {!isFuture && (
+                      <Pressable
+                        onPress={() => openCart(slot.value)}
+                        style={[styles.addBtn, { backgroundColor: palette.primary }]}
+                      >
+                        <Plus size={12} color="#FFFFFF" />
+                        <Text style={styles.addBtnText}>Add</Text>
+                      </Pressable>
+                    )}
+                  </View>
                 </View>
-
-                {assignedItems.length > 0 && (
-                  <View style={[styles.planBox, { backgroundColor: palette.secondary, borderColor: palette.border }]}>
-                    <View style={styles.between}>
-                      <View style={{ flex: 1, gap: 2 }}>
-                        <Text style={{ fontSize: 11, color: '#475569' }}>
-                          <Text style={{ fontWeight: '700', color: palette.primary }}>Assigned: </Text>
-                          {Math.round(slotAssigned.kcal)} kcal · {slotAssigned.salt.toFixed(1)}g salt · {Math.round(slotAssigned.fluid)}ml
-                        </Text>
-                        <Text style={{ fontSize: 11, color: '#0F172A' }}>
-                          <Text style={{ fontWeight: '700' }}>Eaten: </Text>
-                          {Math.round(mealKcal)} kcal · {mealSalt.toFixed(1)}g salt · {Math.round(mealFluid)}ml
-                        </Text>
-                      </View>
-                      {!isFuture && pendingCount > 0 && (
-                        <Pressable onPress={() => handleLogRemainingPlan(slot.value)} style={styles.logRemBtn}>
-                          <Text style={[styles.logRemText, { color: palette.primary }]}>
-                            Log remaining
-                          </Text>
-                        </Pressable>
-                      )}
-                    </View>
-                  </View>
-                )}
 
                 {mealEntries.length === 0 ? (
                   <Text style={styles.metaText}>No items logged yet.</Text>
                 ) : (
                   <View style={styles.entryList}>
-                    {mealEntries.map((entry) => (
-                      <View key={entry.id} style={styles.entryRow}>
-                        <View style={{ flex: 1, paddingRight: 8 }}>
-                          <View style={styles.entryTitleRow}>
-                            <Text style={styles.entryName}>
-                              {entry.name} ({entry.unit})
-                            </Text>
-                            {entry.salt_g >= HIGH_SALT_PER_SERVING_G && <Badge variant="warning" label="High salt" />}
-                          </View>
-                          <Text style={styles.metaText}>
-                            {Math.round(entry.calories_kcal * entry.qty)} kcal · Salt {(entry.salt_g * entry.qty).toFixed(1)}g · Fluid {Math.round(entry.fluid_ml * entry.qty)}ml
-                          </Text>
-                        </View>
-                        <View style={styles.stepper}>
-                          {!isFuture && (
-                            <Pressable onPress={() => adjustQty(entry.id, -1)} style={styles.stepBtnMinus}>
-                              <Minus size={14} color={NEUTRALS.foreground} />
-                            </Pressable>
-                          )}
-                          <Text style={styles.stepQty}>{entry.qty}</Text>
-                          {!isFuture && (
-                            <>
-                              <Pressable
-                                onPress={() => adjustQty(entry.id, 1)}
-                                style={[styles.stepBtnPlus, { backgroundColor: palette.primary }]}
-                              >
-                                <Plus size={14} color="#FFFFFF" />
-                              </Pressable>
-                              <Pressable onPress={() => openEditEntry(entry)} style={styles.stepBtnMinus}>
-                                <Pencil size={13} color={palette.mutedForeground} />
-                              </Pressable>
-                            </>
-                          )}
-                        </View>
-                      </View>
-                    ))}
+                    {plannedEntries.map((entry) => renderMealEntry(entry, true))}
+                    {extraEntries.length > 0 && (
+                      <>
+                        {plannedEntries.length > 0 && (
+                          <Text style={styles.extraHeader}>Extra today</Text>
+                        )}
+                        {extraEntries.map((entry) => renderMealEntry(entry, false))}
+                      </>
+                    )}
                   </View>
                 )}
               </Card>
             );
           })}
-        </View>
-      ) : (
-        <View style={styles.listGap}>
-          <SegmentedControl<RecallPeriod>
-            value={period}
-            onChange={setPeriod}
-            options={[
-              { value: 'daily', label: 'Daily' },
-              { value: 'weekly', label: 'Weekly' },
-              { value: 'monthly', label: 'Monthly' },
-            ]}
-          />
-          <Card style={styles.cardGap}>
-            <Text style={styles.cardTitle}>
-              {period.charAt(0).toUpperCase() + period.slice(1)} calorie trend
-            </Text>
-            <BarChart
-              data={period === 'daily' ? [{ value: Math.round(totals.calories_kcal), label: 'Today' }] : period === 'weekly' ? weeklyBars : monthlyBars}
-              barWidth={22}
-              spacing={16}
-              roundedTop
-              frontColor={palette.primary}
-              noOfSections={4}
-              height={160}
-              hideRules={false}
-              rulesColor="#E2E8F0"
-              xAxisColor="#E2E8F0"
-              yAxisColor="transparent"
-              yAxisTextStyle={{ color: '#64748B', fontSize: 10 }}
-              xAxisLabelTextStyle={{ color: '#64748B', fontSize: 11 }}
-            />
-          </Card>
-        </View>
-      )}
+      </View>
 
       {/* Food Delivery Style Meal Cart Modal */}
       <Modal visible={cartOpen} transparent animationType="slide" onRequestClose={() => setCartOpen(false)}>
@@ -1310,6 +1268,42 @@ const styles = StyleSheet.create({
   logRemText: { fontSize: 10, fontWeight: '700' },
   planChip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999 },
   entryList: { gap: 8 },
+  compactStrip: { flexDirection: 'row', gap: 8 },
+  compactChip: {
+    flex: 1,
+    borderRadius: 12,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    gap: 2,
+  },
+  compactChipLabel: { fontSize: 11, fontWeight: '700' },
+  compactChipVal: { fontSize: 13, fontWeight: '800', color: '#0F172A' },
+  entryRowCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 10,
+    borderRadius: 12,
+    borderWidth: 1,
+    gap: 8,
+  },
+  entryRowPlanned: {
+    backgroundColor: '#F0FDF4',
+    borderColor: '#BBF7D0',
+  },
+  entryRowExtra: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#E2E8F0',
+  },
+  extraHeader: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: '#64748B',
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    marginTop: 4,
+  },
   entryRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', backgroundColor: '#F8FAFC', borderRadius: 12, padding: 10 },
   entryTitleRow: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 6 },
   entryName: { fontSize: 13, fontWeight: '600', color: '#0F172A' },

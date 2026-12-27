@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Badge, Button, Card, CardContent } from '@livfit/ui';
 import {
@@ -766,14 +768,12 @@ export default function PatientNutritionPage() {
           })()}
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <Button variant={mode === 'log' ? 'default' : 'outline'} size="sm" onClick={() => setMode('log')}>
-            Food Entry
-          </Button>
-          <Button variant={mode === 'recall' ? 'default' : 'outline'} size="sm" onClick={() => setMode('recall')}>
-            Metrics
-          </Button>
-        </div>
+        <Link
+          href="/home"
+          className="text-xs font-semibold text-primary underline underline-offset-4 hover:opacity-80"
+        >
+          View trends on Home
+        </Link>
       </div>
 
       {notice && (
