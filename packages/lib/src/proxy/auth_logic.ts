@@ -1,6 +1,5 @@
 import { createServerClient, type CookieOptions } from '@supabase/ssr';
 import { NextResponse, type NextRequest } from 'next/server';
-import { mockDemoUsers } from '../data';
 
 export async function createSharedProxy(request: NextRequest) {
   let response = NextResponse.next({

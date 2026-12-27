@@ -29,6 +29,14 @@ export async function proxy(request: NextRequest) {
     }
   }
 
+  // Restrict /organizations strictly to platform_admin
+  if (profile && pathname.startsWith('/organizations')) {
+    const role = String(profile.role ?? '').toLowerCase();
+    if (role !== 'platform_admin') {
+      return NextResponse.redirect(new URL('/home', request.url));
+    }
+  }
+
   return response;
 }
 

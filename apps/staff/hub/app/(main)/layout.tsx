@@ -19,25 +19,16 @@ export default function MainLayout({
   useEffect(() => {
     const checkSession = async () => {
       try {
-        console.log("MainLayout: [AUTH_CHECK] Path:", pathname);
         const profile = await userRepository.getCurrentProfile();
-        
+
         if (profile) {
-          const normalizedRole = profile.role.toUpperCase();
-          console.log("MainLayout: [AUTH_SUCCESS] Profile found:", {
-            id: profile.id,
-            role: normalizedRole,
-            email: profile.email
-          });
-          setRole(normalizedRole);
+          setRole(profile.role.toUpperCase());
           setLoading(false);
         } else {
-          console.error("MainLayout: [AUTH_FAIL] No profile found in localStorage.");
           // In Demo Mode, we don't redirect, we just show the page with a warning
           setLoading(false);
         }
-      } catch (error) {
-        console.error("MainLayout: [AUTH_ERROR] Exception during check:", error);
+      } catch {
         setLoading(false);
       }
     };

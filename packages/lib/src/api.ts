@@ -131,7 +131,6 @@ import { isSupabaseConfigured } from './supabase/client';
 import { mockDemoUsers } from './data';
 
 export const login = async (email: string, password: string) => {
-  console.log("LIB: [LOGIN_ATTEMPT]", { email, isSupabaseConfigured });
   if (!isSupabaseConfigured) {
     // Demo Mode: Map emails to specific professional profiles
     let mockUser: any = mockDemoUsers.recipient;
@@ -154,12 +153,9 @@ export const login = async (email: string, password: string) => {
       session: { access_token: 'demo-' + Math.random().toString(36).substr(2, 9) } 
     };
     
-    console.log("LIB: [LOGIN_MOCK] Selected User:", mockUser.role);
-    
     // Persist mock session
     if (typeof window !== 'undefined') {
       localStorage.setItem('livfit_demo_session', JSON.stringify(sessionData));
-      console.log("LIB: [STORAGE_SYNC] Session persisted to localStorage");
     }
     
     return sessionData;
@@ -201,7 +197,6 @@ export const resetPassword = async (email: string) => {
 };
 
 export const verifyOTP = async (otp: string) => {
-  console.log("LIB: [OTP_VERIFICATION]", otp);
   // Demo Mode: Allow any 6-digit code for testing compliance
   if (otp.length === 6) {
     return { success: true };
