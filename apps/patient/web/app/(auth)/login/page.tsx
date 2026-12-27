@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { LiverCareIcon, LoginForm } from "@livfit/ui";
 
 export default function PatientLoginPage() {
@@ -18,7 +19,7 @@ export default function PatientLoginPage() {
         <div className="w-full max-w-md">
           <div className="mb-10">
             <div className="mb-4 flex items-center gap-2.5">
-              <LiverCareIcon size={48} className="text-primary" />
+              <LiverCareIcon size={72} className="rounded-2xl shadow-sm" />
               <p className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">
                 LIVfit Care
               </p>
@@ -32,6 +33,12 @@ export default function PatientLoginPage() {
           </div>
 
           <LoginForm onSuccessRedirect="/home" type="patient" allowSignup />
+
+          <p className="mt-5 text-center text-xs text-muted-foreground">
+            <Link href="/blog" className="font-semibold text-primary hover:underline">
+              Read recovery &amp; nutrition guides →
+            </Link>
+          </p>
 
           {isDev && (
             <div className="mt-8 border-t border-border pt-5">

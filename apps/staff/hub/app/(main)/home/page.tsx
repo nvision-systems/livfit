@@ -5,12 +5,15 @@ import { useEffect, useState } from 'react';
 import { Badge, Button, Card, CardContent } from '@livfit/ui';
 import {
   auditRepo,
+  checkinsRepo,
   formatDisplayDate,
   isSupabaseConfigured,
   overviewRepo,
+  ROLE_MESSAGE_COLORS,
   supabase,
   supportRepo,
   type AuditLog,
+  type DailyCheckin,
   type UserOverview,
 } from '@livfit/lib';
 import { AlertCircle, ArrowRight, HeartHandshake, MessageSquare, Users } from 'lucide-react';
@@ -28,24 +31,27 @@ export default function OverviewPage() {
   const [openHelpCount, setOpenHelpCount] = useState(2);
   const [staffCounts, setStaffCounts] = useState({ doctors: 1, nutritionists: 1 });
   const [logs, setLogs] = useState<AuditLog[]>([]);
+  const [redFlags, setRedFlags] = useState<DailyCheckin[]>([]);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
     let active = true;
     (async () => {
       try {
-        const [u, threads, audit, docsRes, nutsRes] = await Promise.all([
+        const [u, threads, audit, docsRes, nutsRes, recentFlags] = await Promise.all([
           overviewRepo.listUsers(),
           supportRepo.listThreads({ onlyHelpRequests: true, status: 'open' }),
           auditRepo.list(15),
           supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'doctor'),
           supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'nutritionist'),
+          checkinsRepo.listRecentRedFlags(7).catch(() => []),
         ]);
         if (active) {
           setUsers(u);
           setOpenHelpCount(threads.length);
           setLogs(audit);
           setStaffCounts({ doctors: docsRes.count ?? 0, nutritionists: nutsRes.count ?? 0 });
+          setRedFlags(recentFlags);
         }
       } catch (err) {
         console.error('Overview load failed:', err);
@@ -58,7 +64,13 @@ export default function OverviewPage() {
 
   const donors = users.filter((u) => u.role === 'donor').length;
   const recipients = users.filter((u) => u.role === 'recipient').length;
-  const needsAttention = users.filter((u) => u.workouts_this_week === 0 || u.diet_logged_pct_30d < 50);
+  const redFlagByUser = new Map<string, DailyCheckin>();
+  for (const rf of redFlags) {
+    if (!redFlagByUser.has(rf.user_id)) redFlagByUser.set(rf.user_id, rf);
+  }
+  const needsAttention = users.filter(
+    (u) => redFlagByUser.has(u.id) || u.workouts_this_week === 0 || u.diet_logged_pct_30d < 50
+  );
 
   return (
     <div className="space-y-6 pb-10">
@@ -80,8 +92,8 @@ export default function OverviewPage() {
       <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {[
           { label: 'Total users', value: users.length, icon: Users, tone: 'text-blue-600 bg-blue-50' },
-          { label: 'Donors', value: donors, icon: HeartHandshake, tone: 'text-emerald-600 bg-emerald-50' },
-          { label: 'Recipients', value: recipients, icon: Users, tone: 'text-indigo-600 bg-indigo-50' },
+          { label: 'Donors', value: donors, icon: HeartHandshake, tone: 'text-[#5B21B6] bg-[#EDE9FE]' },
+          { label: 'Recipients', value: recipients, icon: Users, tone: 'text-[#0B4F33] bg-[#D1FAE5]' },
           { label: 'Open help requests', value: openHelpCount, icon: AlertCircle, tone: 'text-amber-600 bg-amber-50' },
         ].map((kpi) => (
           <Card key={kpi.label} className="border-border/60 shadow-sm">
@@ -123,28 +135,49 @@ export default function OverviewPage() {
                   </td>
                 </tr>
               ) : (
-                needsAttention.map((user) => (
-                  <tr key={user.id} className="hover:bg-muted/30">
-                    <td className="px-6 py-3 font-medium text-foreground">{user.full_name}</td>
-                    <td className="px-6 py-3">
-                      <Badge variant="outline" className="capitalize">
-                        {user.role}
-                      </Badge>
-                    </td>
-                    <td className="px-6 py-3 text-muted-foreground">
-                      {user.workouts_this_week === 0
-                        ? 'No workouts completed this week'
-                        : `Low diet logging (${user.diet_logged_pct_30d}%)`}
-                    </td>
-                    <td className="px-6 py-3 text-right">
-                      <Link href={`/patients/${user.id}`}>
-                        <Button variant="ghost" size="sm" className="gap-1">
-                          View <ArrowRight className="h-3.5 w-3.5" />
-                        </Button>
-                      </Link>
-                    </td>
-                  </tr>
-                ))
+                needsAttention.map((user) => {
+                  const flag = redFlagByUser.get(user.id);
+                  const rc = ROLE_MESSAGE_COLORS[user.role] ?? ROLE_MESSAGE_COLORS.recipient;
+                  return (
+                    <tr key={user.id} className="hover:bg-muted/30">
+                      <td className="px-6 py-3 font-medium text-foreground">{user.full_name}</td>
+                      <td className="px-6 py-3">
+                        <Badge
+                          variant="outline"
+                          style={{ backgroundColor: rc.bg, borderColor: rc.border, color: rc.text }}
+                          className="capitalize"
+                        >
+                          {user.role}
+                        </Badge>
+                      </td>
+                      <td className="px-6 py-3 text-muted-foreground">
+                        {flag ? (
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <Badge variant="outline" className="border-rose-300 bg-rose-50 text-rose-800">
+                              Symptom alert
+                            </Badge>
+                            <span className="text-xs">
+                              {flag.symptoms.map((s) => s.replace(/_/g, ' ')).join(', ') || 'High temperature'}
+                              {' · '}
+                              {formatDisplayDate(flag.checkin_date)}
+                            </span>
+                          </div>
+                        ) : user.workouts_this_week === 0 ? (
+                          'No workouts completed this week'
+                        ) : (
+                          `Low diet logging (${user.diet_logged_pct_30d}%)`
+                        )}
+                      </td>
+                      <td className="px-6 py-3 text-right">
+                        <Link href={`/patients/${user.id}`}>
+                          <Button variant="ghost" size="sm" className="gap-1">
+                            View <ArrowRight className="h-3.5 w-3.5" />
+                          </Button>
+                        </Link>
+                      </td>
+                    </tr>
+                  );
+                })
               )}
             </tbody>
           </table>

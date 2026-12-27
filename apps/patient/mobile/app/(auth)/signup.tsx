@@ -24,6 +24,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { CountryCodePicker } from '../../components/ui/CountryCodePicker';
 import { LiverCareIcon } from '../../components/ui/LiverCareIcon';
 import { ROLE_PALETTES } from '../../constants/palette';
+import { MOBILE_LOGO_FONT } from '../../lib/locale';
 
 export default function SignupScreen() {
   const router = useRouter();
@@ -104,10 +105,10 @@ export default function SignupScreen() {
   return (
     <SafeAreaView style={styles.safe} edges={['top', 'bottom']}>
       {/* Subtle liver-care corner accents */}
-      <View pointerEvents="none" style={styles.accentTopRight}>
+      <View style={[styles.accentTopRight, { pointerEvents: 'none' }]}>
         <LiverCareIcon size={210} color={palette.primary} />
       </View>
-      <View pointerEvents="none" style={styles.accentBottomLeft}>
+      <View style={[styles.accentBottomLeft, { pointerEvents: 'none' }]}>
         <LiverCareIcon size={190} color={palette.primary} />
       </View>
 
@@ -124,8 +125,8 @@ export default function SignupScreen() {
           {/* Heading */}
           <View style={styles.headingWrap}>
             <View style={styles.brandRow}>
-              <LiverCareIcon size={46} color={palette.primary} />
-              <Text style={[styles.brandText, { color: palette.mutedForeground }]}>
+              <LiverCareIcon size={68} />
+              <Text style={[styles.brandText, { color: palette.mutedForeground, fontFamily: MOBILE_LOGO_FONT }]}>
                 LIVFIT CARE
               </Text>
             </View>
@@ -349,7 +350,7 @@ const styles = StyleSheet.create({
   },
   input: {
     paddingVertical: 4,
-    fontSize: 15,
+    fontSize: 16,
     color: '#0F172A',
   },
   actions: {

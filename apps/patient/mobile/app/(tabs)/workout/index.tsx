@@ -10,7 +10,7 @@ import {
   workoutVideosRepo,
   type AssignedWorkout,
   type WorkoutIntensity,
-  type WorkoutLogV2,
+  type WorkoutLogRecord,
   type WorkoutVideo,
 } from '@livfit/lib';
 import { CheckCircle2, Clock, ExternalLink, Filter, Play, SkipForward, Undo2, X } from 'lucide-react-native';
@@ -74,7 +74,7 @@ const SAMPLE_VIDEOS: WorkoutVideo[] = [
   },
 ];
 
-const SAMPLE_LOGS: WorkoutLogV2[] = [
+const SAMPLE_LOGS: WorkoutLogRecord[] = [
   {
     id: 'wl-1',
     user_id: 'preview',
@@ -126,7 +126,7 @@ export default function WorkoutsTabScreen() {
           },
         ]
   );
-  const [todayLogs, setTodayLogs] = useState<WorkoutLogV2[]>(isSupabaseConfigured ? [] : SAMPLE_LOGS);
+  const [todayLogs, setTodayLogs] = useState<WorkoutLogRecord[]>(isSupabaseConfigured ? [] : SAMPLE_LOGS);
   const [weeklyTarget, setWeeklyTarget] = useState(5);
   const [weeklyDoneCount, setWeeklyDoneCount] = useState(isSupabaseConfigured ? 0 : 3);
   const [weeklyMins, setWeeklyMins] = useState(isSupabaseConfigured ? 0 : 100);
@@ -249,7 +249,7 @@ export default function WorkoutsTabScreen() {
     }
   };
 
-  const undoLog = async (log: WorkoutLogV2) => {
+  const undoLog = async (log: WorkoutLogRecord) => {
     if (isSupabaseConfigured) {
       try {
         await workoutLogsRepo.remove(log.id);
@@ -307,42 +307,81 @@ export default function WorkoutsTabScreen() {
                 />
               </View>
               {assigned.map((aw) => {
-                const existing = todayLogs.find((l) => l.video_id === aw.video_id);
+                const existing = todayLogs.find(
+                  (l) =>
+                    (aw.video_id && l.video_id === aw.video_id) ||
+                    (!aw.video_id && l.video_title_snapshot === aw.video_title_snapshot)
+                );
                 return (
                   <View key={aw.id} style={styles.logRow}>
-                    <View style={{ flex: 1, paddingRight: 8 }}>
+                    <View style={{ flex: 1, paddingRight: 8, gap: 2 }}>
                       <Text style={styles.entryName}>{aw.video_title_snapshot}</Text>
                       <Text style={styles.metaText}>
                         {aw.category_snapshot ? `${aw.category_snapshot.replace('_', ' ')} · ` : ''}
+                        {aw.sets_reps ? `${aw.sets_reps} · ` : ''}
                         {formatDuration(aw.duration_secs)}
                       </Text>
+                      {aw.description ? (
+                        <Text style={styles.metaText}>{aw.description}</Text>
+                      ) : null}
+                      {aw.instructions ? (
+                        <Text style={[styles.metaText, { color: '#334155', marginTop: 2 }]}>
+                          {aw.instructions}
+                        </Text>
+                      ) : null}
                     </View>
                     {existing ? (
                       <Pressable onPress={() => undoLog(existing)} style={styles.undoBtn}>
                         <Undo2 size={13} color={palette.mutedForeground} />
                         <Text style={styles.undoText}>{existing.status === 'done' ? 'Done' : 'Skip'}</Text>
                       </Pressable>
-                    ) : (
+                    ) : aw.video_url_snapshot ? (
                       <Button
                         size="sm"
                         label="Start"
                         onPress={() =>
                           setActiveVideo({
-                            id: aw.video_id,
+                            id: aw.video_id ?? aw.id,
                             title: aw.video_title_snapshot,
-                            description: null,
+                            description: aw.description ?? null,
                             category: aw.category_snapshot ?? 'mobility',
                             intensity: aw.intensity_snapshot ?? 'easy',
                             duration_secs: aw.duration_secs,
                             suitable_from_week: 0,
                             source_type: 'youtube',
-                            video_url: aw.video_url_snapshot,
+                            video_url: aw.video_url_snapshot ?? '',
                             thumbnail_url: null,
                             is_published: true,
                             created_by: null,
                             created_at: '',
                             updated_at: '',
                           })
+                        }
+                      />
+                    ) : (
+                      <Button
+                        size="sm"
+                        label="Done"
+                        onPress={() =>
+                          void logWorkout(
+                            {
+                              id: aw.video_id ?? '',
+                              title: aw.video_title_snapshot,
+                              description: aw.description ?? null,
+                              category: aw.category_snapshot ?? 'mobility',
+                              intensity: aw.intensity_snapshot ?? 'easy',
+                              duration_secs: aw.duration_secs,
+                              suitable_from_week: 0,
+                              source_type: 'youtube',
+                              video_url: '',
+                              thumbnail_url: null,
+                              is_published: true,
+                              created_by: null,
+                              created_at: '',
+                              updated_at: '',
+                            },
+                            'done'
+                          )
                         }
                       />
                     )}

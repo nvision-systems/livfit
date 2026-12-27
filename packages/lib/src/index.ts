@@ -14,6 +14,7 @@ export * from './supabase/client';
 
 // Schema Types, Constants & Repositories
 export * from './constants';
+export * from './i18n';
 export * from './validators';
 export * from './schema.types';
 export * from './repositories/livfit.repositories';

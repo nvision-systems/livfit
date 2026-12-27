@@ -1,5 +1,19 @@
 import '../global.css';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { Audiowide_400Regular } from '@expo-google-fonts/audiowide';
+import {
+  BalooThambi2_400Regular,
+  BalooThambi2_500Medium,
+  BalooThambi2_600SemiBold,
+  BalooThambi2_700Bold,
+} from '@expo-google-fonts/baloo-thambi-2';
+import {
+  Outfit_400Regular,
+  Outfit_500Medium,
+  Outfit_600SemiBold,
+  Outfit_700Bold,
+} from '@expo-google-fonts/outfit';
+import { useFonts } from 'expo-font';
 import { useEffect, useState } from 'react';
 import { isSupabaseConfigured, setSupabaseAuthStorage, supabase } from '@livfit/lib';
 import { PortalHost } from '@rn-primitives/portal';
@@ -80,6 +94,26 @@ function AuthGate({ children }: { children: React.ReactNode }) {
 }
 
 export default function RootLayout() {
+  const [fontsLoaded] = useFonts({
+    Audiowide_400Regular,
+    Outfit_400Regular,
+    Outfit_500Medium,
+    Outfit_600SemiBold,
+    Outfit_700Bold,
+    BalooThambi2_400Regular,
+    BalooThambi2_500Medium,
+    BalooThambi2_600SemiBold,
+    BalooThambi2_700Bold,
+  });
+
+  if (!fontsLoaded) {
+    return (
+      <View className="flex-1 items-center justify-center bg-background">
+        <ActivityIndicator size="large" color="#0B4F33" />
+      </View>
+    );
+  }
+
   return (
     <SafeAreaProvider>
       <AuthGate>

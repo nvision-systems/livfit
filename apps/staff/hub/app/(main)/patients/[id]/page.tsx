@@ -24,20 +24,22 @@ import {
   mealPlanRepo,
   supabase,
   workoutLogsRepo,
+  workoutPlanTemplatesRepo,
   workoutVideosRepo,
   type AssignedWorkout,
   type DietDailyTotals,
   type DietPlanTemplate,
-  type DietPlanV2,
+  type DietPlanRecord,
   type FoodLibraryItem,
   type FoodLog,
   type MealPlanItem,
   type MealType,
   type UserOverview,
-  type WorkoutLogV2,
+  type WorkoutLogRecord,
+  type WorkoutPlanTemplate,
   type WorkoutVideo,
 } from '@livfit/lib';
-import { ArrowLeft, Phone, Plus, Save, Trash2, Users } from 'lucide-react';
+import { ArrowLeft, Phone, Plus, Printer, Save, Trash2, Users } from 'lucide-react';
 import {
   Bar,
   BarChart,
@@ -124,14 +126,14 @@ export default function UserDetailPage() {
   const [patientOverview, setPatientOverview] = useState<UserOverview | null>(null);
   const [todayDiet, setTodayDiet] = useState<DietDailyTotals | null>(null);
   const [todayLogs, setTodayLogs] = useState<FoodLog[]>([]);
-  const [todayWorkouts, setTodayWorkouts] = useState<WorkoutLogV2[]>([]);
+  const [todayWorkouts, setTodayWorkouts] = useState<WorkoutLogRecord[]>([]);
   const [dietWeeklyChart, setDietWeeklyChart] = useState(isSupabaseConfigured ? [] as { label: string; kcal: number }[] : DIET_WEEKLY_DATA);
   const [dietMonthlyChart, setDietMonthlyChart] = useState(isSupabaseConfigured ? [] as { label: string; kcal: number }[] : DIET_MONTHLY_DATA);
   const [workoutWeeklyChart, setWorkoutWeeklyChart] = useState(isSupabaseConfigured ? [] as { label: string; mins: number }[] : WORKOUT_WEEKLY_DATA);
   const [workoutMonthlyChart, setWorkoutMonthlyChart] = useState(isSupabaseConfigured ? [] as { label: string; mins: number }[] : WORKOUT_MONTHLY_DATA);
   const [foodLibrary, setFoodLibrary] = useState<FoodLibraryItem[]>([]);
   const [mealPlan, setMealPlan] = useState<MealPlanItem[]>([]);
-  const [activePlan, setActivePlan] = useState<DietPlanV2 | null>(null);
+  const [activePlan, setActivePlan] = useState<DietPlanRecord | null>(null);
   const [templates, setTemplates] = useState<DietPlanTemplate[]>([]);
   const [selectedTemplateId, setSelectedTemplateId] = useState('');
   const [newPlanName, setNewPlanName] = useState('');
@@ -143,6 +145,8 @@ export default function UserDetailPage() {
   const [weeklyWorkoutTarget, setWeeklyWorkoutTarget] = useState(5);
   const [workoutTargetMsg, setWorkoutTargetMsg] = useState<string | null>(null);
   const [workoutLibrary, setWorkoutLibrary] = useState<WorkoutVideo[]>([]);
+  const [workoutTemplates, setWorkoutTemplates] = useState<WorkoutPlanTemplate[]>([]);
+  const [selectedWorkoutTplId, setSelectedWorkoutTplId] = useState('');
   const [assignedWorkouts, setAssignedWorkouts] = useState<AssignedWorkout[]>([]);
   const [assignVideoId, setAssignVideoId] = useState('');
 
@@ -171,6 +175,7 @@ export default function UserDetailPage() {
           currentDietPlan,
           tplList,
           videoList,
+          wTplList,
           assignedWList,
         ] = await Promise.all([
           supabase.from('profiles').select('organization_id, phone, emergency_contact, gender, date_of_birth, blood_group, height_cm, weight_kg').eq('id', params.id).maybeSingle(),
@@ -191,6 +196,7 @@ export default function UserDetailPage() {
           dietPlansRepo.getActiveForPatient(params.id),
           dietPlanTemplatesRepo.list(),
           workoutVideosRepo.list(),
+          workoutPlanTemplatesRepo.list().catch(() => []),
           assignedWorkoutsRepo.listForPatient(params.id),
         ]);
         if (!active) return;
@@ -201,6 +207,8 @@ export default function UserDetailPage() {
         setTemplates(tplList);
         setSelectedTemplateId((cur) => cur || tplList[0]?.id || '');
         setWorkoutLibrary(videoList);
+        setWorkoutTemplates(wTplList);
+        setSelectedWorkoutTplId((cur) => cur || wTplList[0]?.id || '');
         setAssignVideoId((cur) => cur || videoList[0]?.id || '');
         setAssignedWorkouts(assignedWList);
         setPatientOverview((overview as UserOverview) ?? null);
@@ -422,6 +430,7 @@ export default function UserDetailPage() {
         patient_id: params.id,
         video_id: video.id,
         video_title_snapshot: video.title,
+        description: video.description ?? null,
         category_snapshot: video.category,
         intensity_snapshot: video.intensity,
         duration_secs: video.duration_secs,
@@ -432,6 +441,24 @@ export default function UserDetailPage() {
       setWorkoutTargetMsg(`Assigned "${video.title}".`);
     } catch (err) {
       setWorkoutTargetMsg(err instanceof Error ? err.message : 'Unable to assign workout.');
+    }
+  };
+
+  const applyWorkoutTemplate = async () => {
+    const tpl = workoutTemplates.find((t) => t.id === selectedWorkoutTplId);
+    if (!tpl) return;
+    setWorkoutTargetMsg(null);
+    try {
+      const { data: me } = await supabase.auth.getUser();
+      const created = await workoutPlanTemplatesRepo.applyToPatient({
+        template: tpl,
+        patientId: params.id,
+        assignedBy: me.user?.id ?? null,
+      });
+      setAssignedWorkouts((prev) => [...created, ...prev]);
+      setWorkoutTargetMsg(`Applied "${tpl.name}" (${created.length} items).`);
+    } catch (err) {
+      setWorkoutTargetMsg(err instanceof Error ? err.message : 'Unable to apply workout template.');
     }
   };
 
@@ -456,12 +483,17 @@ export default function UserDetailPage() {
   return (
     <div className="space-y-6 pb-10">
       <div className="space-y-2">
-        <Link
-          href="/patients"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
-        >
-          <ArrowLeft className="h-4 w-4" /> All patients
-        </Link>
+        <div className="flex flex-wrap items-center justify-between gap-2 print:hidden">
+          <Link
+            href="/patients"
+            className="inline-flex items-center gap-1.5 text-sm font-medium text-muted-foreground hover:text-foreground"
+          >
+            <ArrowLeft className="h-4 w-4" /> All patients
+          </Link>
+          <Button variant="outline" size="sm" onClick={() => window.print()} className="gap-1.5">
+            <Printer className="h-4 w-4" /> Print summary
+          </Button>
+        </div>
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="text-3xl font-bold tracking-tight text-foreground">
             {patientOverview?.full_name || `Patient Profile (${params.id})`}
@@ -1037,6 +1069,24 @@ export default function UserDetailPage() {
               </p>
             </div>
             <CardContent className="space-y-4 p-6">
+              {isSupabaseConfigured && workoutTemplates.length > 0 && (
+                <div className="flex flex-col gap-2 rounded-xl border border-border/70 bg-muted/30 p-3 sm:flex-row sm:items-center">
+                  <select
+                    value={selectedWorkoutTplId}
+                    onChange={(e) => setSelectedWorkoutTplId(e.target.value)}
+                    className="flex h-9 flex-1 rounded-md border border-input bg-background px-3 text-sm"
+                  >
+                    {workoutTemplates.map((t) => (
+                      <option key={t.id} value={t.id}>
+                        {t.name} ({t.items.length} items · Week {t.suitable_from_week}+)
+                      </option>
+                    ))}
+                  </select>
+                  <Button size="sm" variant="secondary" onClick={applyWorkoutTemplate} className="h-9 gap-1.5">
+                    <Plus className="h-4 w-4" /> Apply template
+                  </Button>
+                </div>
+              )}
               {isSupabaseConfigured && workoutLibrary.length > 0 && (
                 <div className="flex flex-col gap-2 sm:flex-row">
                   <select
@@ -1062,15 +1112,24 @@ export default function UserDetailPage() {
               ) : (
                 <div className="divide-y divide-border/70 rounded-xl border border-border/70">
                   {assignedWorkouts.map((aw) => (
-                    <div key={aw.id} className="flex items-center justify-between px-4 py-2.5 text-sm">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium text-foreground">{aw.video_title_snapshot}</span>
-                        {aw.category_snapshot && (
-                          <Badge variant="outline" className="capitalize">
-                            {aw.category_snapshot.replace('_', ' ')}
-                          </Badge>
+                    <div key={aw.id} className="flex items-start justify-between gap-3 px-4 py-3 text-sm">
+                      <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-medium text-foreground">{aw.video_title_snapshot}</span>
+                          {aw.category_snapshot && (
+                            <Badge variant="outline" className="capitalize">
+                              {aw.category_snapshot.replace('_', ' ')}
+                            </Badge>
+                          )}
+                          {aw.sets_reps && <Badge variant="secondary">{aw.sets_reps}</Badge>}
+                          <span className="text-xs text-muted-foreground">{formatDuration(aw.duration_secs)}</span>
+                        </div>
+                        {aw.description && (
+                          <p className="text-xs text-muted-foreground">{aw.description}</p>
                         )}
-                        <span className="text-xs text-muted-foreground">{formatDuration(aw.duration_secs)}</span>
+                        {aw.instructions && (
+                          <p className="text-xs text-foreground/80">{aw.instructions}</p>
+                        )}
                       </div>
                       <Button
                         variant="ghost"

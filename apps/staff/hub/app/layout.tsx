@@ -35,7 +35,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en" className={`${fontSans.variable} ${fontLogo.variable} ${fontMono.variable}`}>
-      <body className="font-sans text-[15px] leading-relaxed antialiased min-h-screen bg-slate-50/50">
+      <body className="font-sans text-base leading-relaxed antialiased min-h-screen bg-slate-50/50">
         {children}
         <Toaster />
       </body>

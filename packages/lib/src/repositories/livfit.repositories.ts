@@ -2,12 +2,14 @@ import { supabase } from '../supabase/client';
 import type {
   AssignedWorkout,
   AuditLog,
+  BlogPostRecord,
+  DailyCheckin,
   DailyTarget,
   DietDailyTotals,
   DietMonthlyTotals,
   DietPlanTemplate,
   DietPlanTemplateItem,
-  DietPlanV2,
+  DietPlanRecord,
   DietWeeklyTotals,
   FoodLibraryInput,
   FoodLibraryItem,
@@ -23,7 +25,9 @@ import type {
   WorkoutCategory,
   WorkoutDailyTotals,
   WorkoutIntensity,
-  WorkoutLogV2,
+  WorkoutLogRecord,
+  WorkoutPlanTemplate,
+  WorkoutPlanTemplateItem,
   WorkoutMonthlyTotals,
   WorkoutVideo,
   WorkoutVideoInput,
@@ -192,7 +196,7 @@ export const workoutVideosRepo = {
 };
 
 export const workoutLogsRepo = {
-  async listByDate(userId: string, logDate: string): Promise<WorkoutLogV2[]> {
+  async listByDate(userId: string, logDate: string): Promise<WorkoutLogRecord[]> {
     const { data, error } = await supabase
       .from('workout_logs')
       .select('id, user_id, video_id, video_title_snapshot, category_snapshot, intensity_snapshot, duration_secs, status, log_date, completed_at')
@@ -201,7 +205,7 @@ export const workoutLogsRepo = {
       .order('completed_at', { ascending: false })
       .limit(50);
     if (error) throw error;
-    return (data ?? []) as WorkoutLogV2[];
+    return (data ?? []) as WorkoutLogRecord[];
   },
   async logCompletion(params: {
     user_id: string;
@@ -210,7 +214,7 @@ export const workoutLogsRepo = {
     duration_secs: number;
     status?: 'done' | 'skipped';
     log_date?: string;
-  }): Promise<WorkoutLogV2> {
+  }): Promise<WorkoutLogRecord> {
     const { data, error } = await supabase
       .from('workout_logs')
       .insert({
@@ -224,7 +228,7 @@ export const workoutLogsRepo = {
       .select('id, user_id, video_id, video_title_snapshot, category_snapshot, intensity_snapshot, duration_secs, status, log_date, completed_at')
       .single();
     if (error) throw error;
-    return data as WorkoutLogV2;
+    return data as WorkoutLogRecord;
   },
   async remove(id: string): Promise<void> {
     const { error } = await supabase.from('workout_logs').delete().eq('id', id);
@@ -247,11 +251,14 @@ export const workoutLogsRepo = {
   },
 };
 
+const ASSIGNED_WORKOUT_COLS =
+  'id, patient_id, video_id, video_title_snapshot, description, instructions, sets_reps, category_snapshot, intensity_snapshot, duration_secs, video_url_snapshot, assigned_by, created_at';
+
 export const assignedWorkoutsRepo = {
   async listForPatient(patientId: string): Promise<AssignedWorkout[]> {
     const { data, error } = await supabase
       .from('assigned_workouts')
-      .select('id, patient_id, video_id, video_title_snapshot, category_snapshot, intensity_snapshot, duration_secs, video_url_snapshot, created_at')
+      .select(ASSIGNED_WORKOUT_COLS)
       .eq('patient_id', patientId)
       .order('created_at', { ascending: false })
       .limit(50);
@@ -260,18 +267,21 @@ export const assignedWorkoutsRepo = {
   },
   async add(params: {
     patient_id: string;
-    video_id: string;
+    video_id?: string | null;
     video_title_snapshot: string;
+    description?: string | null;
+    instructions?: string | null;
+    sets_reps?: string | null;
     category_snapshot?: WorkoutCategory | null;
     intensity_snapshot?: WorkoutIntensity | null;
     duration_secs: number;
-    video_url_snapshot: string;
+    video_url_snapshot?: string | null;
     assigned_by?: string | null;
   }): Promise<AssignedWorkout> {
     const { data, error } = await supabase
       .from('assigned_workouts')
       .insert(params)
-      .select('id, patient_id, video_id, video_title_snapshot, category_snapshot, intensity_snapshot, duration_secs, video_url_snapshot, created_at')
+      .select(ASSIGNED_WORKOUT_COLS)
       .single();
     if (error) throw error;
     return data as AssignedWorkout;
@@ -279,6 +289,69 @@ export const assignedWorkoutsRepo = {
   async remove(id: string): Promise<void> {
     const { error } = await supabase.from('assigned_workouts').delete().eq('id', id);
     if (error) throw error;
+  },
+};
+
+export const workoutPlanTemplatesRepo = {
+  async list(): Promise<WorkoutPlanTemplate[]> {
+    const { data, error } = await supabase
+      .from('workout_plan_templates')
+      .select('id, name, description, suitable_from_week, items, created_by, created_at, updated_at')
+      .order('created_at', { ascending: false })
+      .limit(50);
+    if (error) throw error;
+    return (data ?? []) as WorkoutPlanTemplate[];
+  },
+  async create(params: {
+    name: string;
+    description?: string | null;
+    suitable_from_week?: number;
+    items: WorkoutPlanTemplateItem[];
+    created_by?: string | null;
+  }): Promise<WorkoutPlanTemplate> {
+    const { data, error } = await supabase
+      .from('workout_plan_templates')
+      .insert({
+        name: params.name.trim(),
+        description: params.description?.trim() || null,
+        suitable_from_week: params.suitable_from_week ?? 0,
+        items: params.items,
+        created_by: params.created_by ?? null,
+      })
+      .select('id, name, description, suitable_from_week, items, created_by, created_at, updated_at')
+      .single();
+    if (error) throw error;
+    return data as WorkoutPlanTemplate;
+  },
+  async remove(id: string): Promise<void> {
+    const { error } = await supabase.from('workout_plan_templates').delete().eq('id', id);
+    if (error) throw error;
+  },
+  async applyToPatient(params: {
+    template: WorkoutPlanTemplate;
+    patientId: string;
+    assignedBy?: string | null;
+  }): Promise<AssignedWorkout[]> {
+    const rows = params.template.items.map((item) => ({
+      patient_id: params.patientId,
+      video_id: item.video_id ?? null,
+      video_title_snapshot: item.title,
+      description: item.description?.trim() || null,
+      instructions: item.instructions?.trim() || null,
+      sets_reps: item.sets_reps?.trim() || null,
+      category_snapshot: item.category ?? null,
+      intensity_snapshot: item.intensity ?? null,
+      duration_secs: Math.max(0, item.duration_secs ?? 0),
+      video_url_snapshot: item.video_url?.trim() || null,
+      assigned_by: params.assignedBy ?? null,
+    }));
+    if (rows.length === 0) return [];
+    const { data, error } = await supabase
+      .from('assigned_workouts')
+      .insert(rows)
+      .select(ASSIGNED_WORKOUT_COLS);
+    if (error) throw error;
+    return (data ?? []) as AssignedWorkout[];
   },
 };
 
@@ -486,7 +559,7 @@ export const assignmentsRepo = {
 };
 
 export const dietPlansRepo = {
-  async getActiveForPatient(patientId: string): Promise<DietPlanV2 | null> {
+  async getActiveForPatient(patientId: string): Promise<DietPlanRecord | null> {
     const { data, error } = await supabase
       .from('diet_plans')
       .select('*')
@@ -496,16 +569,16 @@ export const dietPlansRepo = {
       .limit(1)
       .maybeSingle();
     if (error) throw error;
-    return (data as DietPlanV2) ?? null;
+    return (data as DietPlanRecord) ?? null;
   },
-  async listForPatient(patientId: string): Promise<DietPlanV2[]> {
+  async listForPatient(patientId: string): Promise<DietPlanRecord[]> {
     const { data, error } = await supabase
       .from('diet_plans')
       .select('*')
       .eq('patient_id', patientId)
       .order('start_date', { ascending: false });
     if (error) throw error;
-    return (data ?? []) as DietPlanV2[];
+    return (data ?? []) as DietPlanRecord[];
   },
   async startNewPlan(params: {
     patient_id: string;
@@ -513,7 +586,7 @@ export const dietPlansRepo = {
     start_date?: string;
     end_date?: string | null;
     created_by?: string | null;
-  }): Promise<DietPlanV2> {
+  }): Promise<DietPlanRecord> {
     const today = new Date().toISOString().slice(0, 10);
     await supabase
       .from('diet_plans')
@@ -534,9 +607,9 @@ export const dietPlansRepo = {
       .select()
       .single();
     if (error) throw error;
-    return data as DietPlanV2;
+    return data as DietPlanRecord;
   },
-  async extendPlan(id: string, currentEndDate: string | null, addDays: number): Promise<DietPlanV2> {
+  async extendPlan(id: string, currentEndDate: string | null, addDays: number): Promise<DietPlanRecord> {
     const base = currentEndDate ? new Date(`${currentEndDate}T00:00:00`) : new Date();
     base.setDate(base.getDate() + addDays);
     const nextEnd = `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, '0')}-${String(base.getDate()).padStart(2, '0')}`;
@@ -547,7 +620,7 @@ export const dietPlansRepo = {
       .select()
       .single();
     if (error) throw error;
-    return data as DietPlanV2;
+    return data as DietPlanRecord;
   },
 };
 
@@ -625,7 +698,7 @@ export const dietPlanTemplatesRepo = {
     template: DietPlanTemplate;
     patientId: string;
     assignedBy?: string | null;
-  }): Promise<{ plan: DietPlanV2; items: MealPlanItem[] }> {
+  }): Promise<{ plan: DietPlanRecord; items: MealPlanItem[] }> {
     const today = new Date();
     const startIso = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
     let endIso: string | null = null;
@@ -658,5 +731,144 @@ export const dietPlanTemplatesRepo = {
       inserted.push(...((data ?? []) as MealPlanItem[]));
     }
     return { plan, items: inserted };
+  },
+};
+
+export const checkinsRepo = {
+  async getByDate(userId: string, dateIso: string): Promise<DailyCheckin | null> {
+    const { data, error } = await supabase
+      .from('daily_checkins')
+      .select('id, user_id, checkin_date, weight_kg, temperature_c, symptoms, notes, has_red_flag, created_at, updated_at')
+      .eq('user_id', userId)
+      .eq('checkin_date', dateIso)
+      .maybeSingle();
+    if (error) throw error;
+    return (data as DailyCheckin | null) ?? null;
+  },
+  async upsert(params: {
+    user_id: string;
+    checkin_date: string;
+    weight_kg?: number | null;
+    temperature_c?: number | null;
+    symptoms: string[];
+    notes?: string | null;
+    has_red_flag: boolean;
+  }): Promise<DailyCheckin> {
+    const { data, error } = await supabase
+      .from('daily_checkins')
+      .upsert(
+        {
+          user_id: params.user_id,
+          checkin_date: params.checkin_date,
+          weight_kg: params.weight_kg ?? null,
+          temperature_c: params.temperature_c ?? null,
+          symptoms: params.symptoms,
+          notes: params.notes?.trim() || null,
+          has_red_flag: params.has_red_flag,
+        },
+        { onConflict: 'user_id,checkin_date' }
+      )
+      .select('id, user_id, checkin_date, weight_kg, temperature_c, symptoms, notes, has_red_flag, created_at, updated_at')
+      .single();
+    if (error) throw error;
+    return data as DailyCheckin;
+  },
+  async listRecentRedFlags(days = 7): Promise<DailyCheckin[]> {
+    const since = new Date();
+    since.setDate(since.getDate() - Math.max(1, days - 1));
+    const sinceIso = `${since.getFullYear()}-${String(since.getMonth() + 1).padStart(2, '0')}-${String(since.getDate()).padStart(2, '0')}`;
+    const { data, error } = await supabase
+      .from('daily_checkins')
+      .select('id, user_id, checkin_date, weight_kg, temperature_c, symptoms, notes, has_red_flag, created_at, updated_at')
+      .eq('has_red_flag', true)
+      .gte('checkin_date', sinceIso)
+      .order('checkin_date', { ascending: false })
+      .limit(50);
+    if (error) throw error;
+    return (data ?? []) as DailyCheckin[];
+  },
+};
+
+const BLOG_POST_COLS =
+  'id, slug, title, description, category, author, body_md, reading_minutes, is_published, published_at, created_by, created_at, updated_at';
+
+export const blogPostsRepo = {
+  async listPublished(): Promise<BlogPostRecord[]> {
+    const { data, error } = await supabase
+      .from('blog_posts')
+      .select(BLOG_POST_COLS)
+      .eq('is_published', true)
+      .order('published_at', { ascending: false })
+      .limit(50);
+    if (error) throw error;
+    return (data ?? []) as BlogPostRecord[];
+  },
+  async getPublishedBySlug(slug: string): Promise<BlogPostRecord | null> {
+    const { data, error } = await supabase
+      .from('blog_posts')
+      .select(BLOG_POST_COLS)
+      .eq('slug', slug)
+      .eq('is_published', true)
+      .maybeSingle();
+    if (error) throw error;
+    return (data as BlogPostRecord | null) ?? null;
+  },
+  async listAll(): Promise<BlogPostRecord[]> {
+    const { data, error } = await supabase
+      .from('blog_posts')
+      .select(BLOG_POST_COLS)
+      .order('updated_at', { ascending: false })
+      .limit(100);
+    if (error) throw error;
+    return (data ?? []) as BlogPostRecord[];
+  },
+  async create(params: {
+    slug: string;
+    title: string;
+    description: string;
+    category: string;
+    author: string;
+    body_md: string;
+    reading_minutes: number;
+    is_published: boolean;
+    created_by?: string | null;
+  }): Promise<BlogPostRecord> {
+    const { data, error } = await supabase
+      .from('blog_posts')
+      .insert({
+        ...params,
+        published_at: params.is_published ? new Date().toISOString() : null,
+      })
+      .select(BLOG_POST_COLS)
+      .single();
+    if (error) throw error;
+    return data as BlogPostRecord;
+  },
+  async update(
+    id: string,
+    patch: Partial<{
+      slug: string;
+      title: string;
+      description: string;
+      category: string;
+      author: string;
+      body_md: string;
+      reading_minutes: number;
+      is_published: boolean;
+      published_at: string | null;
+    }>
+  ): Promise<BlogPostRecord> {
+    const { data, error } = await supabase
+      .from('blog_posts')
+      .update(patch)
+      .eq('id', id)
+      .select(BLOG_POST_COLS)
+      .single();
+    if (error) throw error;
+    return data as BlogPostRecord;
+  },
+  async remove(id: string): Promise<void> {
+    const { error } = await supabase.from('blog_posts').delete().eq('id', id);
+    if (error) throw error;
   },
 };

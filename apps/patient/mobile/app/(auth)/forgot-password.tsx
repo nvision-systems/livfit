@@ -194,10 +194,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#2D5AF0',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.2,
-    shadowRadius: 15,
+    boxShadow: '0px 8px 15px rgba(45, 90, 240, 0.2)',
     elevation: 8,
   },
   disabledBtn: {

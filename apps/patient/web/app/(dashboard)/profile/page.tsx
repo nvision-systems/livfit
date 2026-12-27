@@ -11,15 +11,21 @@ import {
   calculateMeldNa,
   COUNTRY_CODE_OPTIONS,
   DEFAULT_COUNTRY_CODE,
+  DEFAULT_LOCALE,
   GENDER_OPTIONS,
+  isLocale,
   isSupabaseConfigured,
   isValidPhone,
+  LOCALE_OPTIONS,
+  LOCALE_STORAGE_KEY,
   meldRepo,
   normalizePhone,
   ROLE_LABELS,
   ROLE_MESSAGE_COLORS,
   splitPhone,
   supabase,
+  t,
+  type Locale,
 } from '@livfit/lib';
 import { Activity, LogOut, Mail, MessageSquare, Phone, ShieldCheck } from 'lucide-react';
 
@@ -46,7 +52,29 @@ export default function PatientProfilePage() {
   const [meldScore, setMeldScore] = useState<number | null>(isSupabaseConfigured ? null : 14);
   const [emailAlerts, setEmailAlerts] = useState(true);
   const [inAppAlerts, setInAppAlerts] = useState(true);
+  const [locale, setLocale] = useState<Locale>(DEFAULT_LOCALE);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const stored = window.localStorage.getItem(LOCALE_STORAGE_KEY);
+      if (isLocale(stored)) setLocale(stored);
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const handleLocaleChange = (next: Locale) => {
+    setLocale(next);
+    try {
+      window.localStorage.setItem(LOCALE_STORAGE_KEY, next);
+      document.documentElement.lang = next;
+      document.documentElement.dataset.lang = next;
+      window.dispatchEvent(new Event('livfit-locale-change'));
+    } catch {
+      // Ignore storage errors
+    }
+  };
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
@@ -151,7 +179,7 @@ export default function PatientProfilePage() {
     <div className="space-y-6 pb-10">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-3xl font-bold tracking-tight text-foreground">Profile &amp; settings</h1>
+          <h1 className="text-3xl font-bold tracking-tight text-foreground">{t('profile.title', locale)}</h1>
           <p className="mt-1 text-sm text-muted-foreground">
             Manage your account, contact details, MELD-Na score, and reminder preferences.
           </p>
@@ -184,7 +212,7 @@ export default function PatientProfilePage() {
           </div>
           <Button variant="outline" size="sm" onClick={handleSignOut} className="gap-2 text-destructive hover:text-destructive">
             <LogOut className="h-4 w-4" />
-            Sign out
+            {t('common.signOut', locale)}
           </Button>
         </CardContent>
       </Card>
@@ -404,7 +432,7 @@ export default function PatientProfilePage() {
         <div className="flex items-center justify-between border-b border-border px-6 py-4">
           <div className="flex items-center gap-2">
             <Activity className="h-5 w-5 text-primary" />
-            <h2 className="text-base font-semibold text-foreground">MELD-Na Calculator</h2>
+            <h2 className="text-base font-semibold text-foreground">{t('profile.meld', locale)}</h2>
           </div>
           {meldScore !== null && <Badge>Score: {meldScore}</Badge>}
         </div>
@@ -466,6 +494,25 @@ export default function PatientProfilePage() {
           <h2 className="text-base font-semibold text-foreground">Reminders</h2>
         </div>
         <CardContent className="divide-y divide-border/70 p-0">
+          <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-4">
+            <div>
+              <p className="text-sm font-medium text-foreground">{t('common.language', locale)}</p>
+              <p className="text-xs text-muted-foreground">Choose your display language.</p>
+            </div>
+            <div className="flex gap-2">
+              {LOCALE_OPTIONS.map((opt) => (
+                <Button
+                  key={opt.value}
+                  type="button"
+                  size="sm"
+                  variant={locale === opt.value ? 'default' : 'outline'}
+                  onClick={() => handleLocaleChange(opt.value)}
+                >
+                  {opt.nativeLabel}
+                </Button>
+              ))}
+            </div>
+          </div>
           <div className="flex items-center justify-between px-6 py-4">
             <div>
               <p className="text-sm font-medium text-foreground">Email reminders</p>
@@ -498,7 +545,7 @@ export default function PatientProfilePage() {
       {/* Support / Contact Card */}
       <Card className="border-border/60 shadow-sm">
         <div className="border-b border-border px-6 py-4">
-          <h2 className="text-base font-semibold text-foreground">Support &amp; Contact</h2>
+          <h2 className="text-base font-semibold text-foreground">{t('profile.support', locale)}</h2>
           <p className="text-xs text-muted-foreground">
             Need technical help with the portal? Reach out to our team.
           </p>

@@ -18,9 +18,12 @@ import {
   parseDurationToSeconds,
   WORKOUT_CATEGORY_OPTIONS,
   WORKOUT_INTENSITY_OPTIONS,
+  workoutPlanTemplatesRepo,
   workoutVideosRepo,
   type WorkoutCategory,
   type WorkoutIntensity,
+  type WorkoutPlanTemplate,
+  type WorkoutPlanTemplateItem,
   type WorkoutVideo,
 } from '@livfit/lib';
 import { Clock, Pencil, Plus, Search, Trash2, Video, X } from 'lucide-react';
@@ -86,8 +89,31 @@ const INTENSITY_STYLES: Record<WorkoutIntensity, string> = {
   hard: 'bg-rose-50 text-rose-700 border-rose-200',
 };
 
+const REFERENCE_GUIDE = [
+  { week: '0+', category: 'breathing' as WorkoutCategory, intensity: 'easy' as WorkoutIntensity, duration: '5:00', title: '5 Minute Deep Breathing Exercise — City of Hope' },
+  { week: '0+', category: 'breathing' as WorkoutCategory, intensity: 'easy' as WorkoutIntensity, duration: '5:00', title: '5 Minute Diaphragmatic Breathing — Gert Leroy' },
+  { week: '2+', category: 'mobility' as WorkoutCategory, intensity: 'easy' as WorkoutIntensity, duration: '10:00', title: '10-Minute Chair Stretch Routine — Bob & Brad' },
+  { week: '2+', category: 'mobility' as WorkoutCategory, intensity: 'easy' as WorkoutIntensity, duration: '10:00', title: 'Chair Stretch Workout for Recovery & Mobility — Caroline Jordan' },
+  { week: '4+', category: 'cardio' as WorkoutCategory, intensity: 'easy' as WorkoutIntensity, duration: '15:00', title: '15-Minute Gentle Low-Impact Indoor Walk — Improved Health' },
+  { week: '6+', category: 'cardio' as WorkoutCategory, intensity: 'medium' as WorkoutIntensity, duration: '15:00', title: '15-Minute Indoor Walking Workout — Walk at Home' },
+];
+
 export default function WorkoutVideosPage() {
   const [videos, setVideos] = useState<WorkoutVideo[]>(isSupabaseConfigured ? [] : DEMO_VIDEOS);
+  const [templates, setTemplates] = useState<WorkoutPlanTemplate[]>([]);
+  const [tplName, setTplName] = useState('');
+  const [tplDesc, setTplDesc] = useState('');
+  const [tplWeek, setTplWeek] = useState(0);
+  const [tplDraftItems, setTplDraftItems] = useState<WorkoutPlanTemplateItem[]>([]);
+  const [draftTitle, setDraftTitle] = useState('');
+  const [draftDesc, setDraftDesc] = useState('');
+  const [draftInstructions, setDraftInstructions] = useState('');
+  const [draftSetsReps, setDraftSetsReps] = useState('');
+  const [draftCategory, setDraftCategory] = useState<WorkoutCategory>('mobility');
+  const [draftIntensity, setDraftIntensity] = useState<WorkoutIntensity>('easy');
+  const [draftDuration, setDraftDuration] = useState('10:00');
+  const [draftVideoUrl, setDraftVideoUrl] = useState('');
+  const [tplMsg, setTplMsg] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [categoryFilter, setCategoryFilter] = useState<'all' | WorkoutCategory>('all');
   const [intensityFilter, setIntensityFilter] = useState<'all' | WorkoutIntensity>('all');
@@ -103,8 +129,14 @@ export default function WorkoutVideosPage() {
     let active = true;
     (async () => {
       try {
-        const data = await workoutVideosRepo.list({ includeUnpublished: true });
-        if (active) setVideos(data);
+        const [data, tpls] = await Promise.all([
+          workoutVideosRepo.list({ includeUnpublished: true }),
+          workoutPlanTemplatesRepo.list().catch(() => []),
+        ]);
+        if (active) {
+          setVideos(data);
+          setTemplates(tpls);
+        }
       } catch (err) {
         if (active) setError(err instanceof Error ? err.message : 'Failed to load workout videos.');
       } finally {
@@ -372,6 +404,274 @@ export default function WorkoutVideosPage() {
           })}
         </div>
       )}
+
+      <Card className="border-border/60 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-6 py-4">
+          <div>
+            <h2 className="text-base font-semibold text-foreground">
+              Reusable workout plan templates
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Build a plan with multiple items (title, short description, full instructions, sets/reps, optional YouTube link) to apply to patients in 1 click.
+            </p>
+          </div>
+          <Badge variant="secondary">{templates.length} saved</Badge>
+        </div>
+        <CardContent className="space-y-4 p-6">
+          <div className="grid gap-3 sm:grid-cols-[1fr_1fr_120px]">
+            <Input
+              placeholder="Template name (e.g. Week 2–4 Mobility)"
+              value={tplName}
+              onChange={(e) => setTplName(e.target.value)}
+            />
+            <Input
+              placeholder="Short description (optional)"
+              value={tplDesc}
+              onChange={(e) => setTplDesc(e.target.value)}
+            />
+            <Input
+              type="number"
+              min={0}
+              placeholder="Week +"
+              value={tplWeek}
+              onChange={(e) => setTplWeek(Number(e.target.value || 0))}
+            />
+          </div>
+
+          <div className="space-y-2 rounded-xl border border-border/70 bg-muted/30 p-4">
+            <p className="text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+              Add plan item
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+              <Input
+                placeholder="Item title (e.g. Deep Breathing)"
+                value={draftTitle}
+                onChange={(e) => setDraftTitle(e.target.value)}
+              />
+              <Input
+                placeholder="Sets / reps (e.g. 2 × 10)"
+                value={draftSetsReps}
+                onChange={(e) => setDraftSetsReps(e.target.value)}
+              />
+              <Input
+                placeholder="Duration (e.g. 5:00)"
+                value={draftDuration}
+                onChange={(e) => setDraftDuration(e.target.value)}
+              />
+              <Input
+                placeholder="Optional YouTube URL"
+                value={draftVideoUrl}
+                onChange={(e) => setDraftVideoUrl(e.target.value)}
+              />
+            </div>
+            <div className="grid gap-2 sm:grid-cols-2">
+              <Input
+                placeholder="Short description"
+                value={draftDesc}
+                onChange={(e) => setDraftDesc(e.target.value)}
+              />
+              <div className="flex gap-2">
+                <select
+                  value={draftCategory}
+                  onChange={(e) => setDraftCategory(e.target.value as WorkoutCategory)}
+                  className="h-10 flex-1 rounded-md border border-input bg-background px-2 text-sm"
+                >
+                  {WORKOUT_CATEGORY_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+                <select
+                  value={draftIntensity}
+                  onChange={(e) => setDraftIntensity(e.target.value as WorkoutIntensity)}
+                  className="h-10 flex-1 rounded-md border border-input bg-background px-2 text-sm"
+                >
+                  {WORKOUT_INTENSITY_OPTIONS.map((o) => (
+                    <option key={o.value} value={o.value}>{o.label}</option>
+                  ))}
+                </select>
+              </div>
+            </div>
+            <Textarea
+              rows={2}
+              placeholder="Full step-by-step instructions & safety notes..."
+              value={draftInstructions}
+              onChange={(e) => setDraftInstructions(e.target.value)}
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  if (!draftTitle.trim()) return;
+                  const secs = parseDurationToSeconds(draftDuration) ?? 300;
+                  setTplDraftItems((prev) => [
+                    ...prev,
+                    {
+                      title: draftTitle.trim(),
+                      description: draftDesc.trim() || null,
+                      instructions: draftInstructions.trim() || null,
+                      sets_reps: draftSetsReps.trim() || null,
+                      category: draftCategory,
+                      intensity: draftIntensity,
+                      duration_secs: secs,
+                      video_url: draftVideoUrl.trim() || null,
+                    },
+                  ]);
+                  setDraftTitle('');
+                  setDraftDesc('');
+                  setDraftInstructions('');
+                  setDraftSetsReps('');
+                  setDraftVideoUrl('');
+                }}
+              >
+                <Plus className="mr-1 h-4 w-4" /> Add item ({tplDraftItems.length})
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={!tplName.trim() || tplDraftItems.length === 0}
+                onClick={async () => {
+                  setTplMsg(null);
+                  try {
+                    if (isSupabaseConfigured) {
+                      const created = await workoutPlanTemplatesRepo.create({
+                        name: tplName.trim(),
+                        description: tplDesc.trim() || null,
+                        suitable_from_week: tplWeek,
+                        items: tplDraftItems,
+                      });
+                      setTemplates((prev) => [created, ...prev]);
+                    } else {
+                      setTemplates((prev) => [
+                        {
+                          id: `wt-${Date.now()}`,
+                          name: tplName.trim(),
+                          description: tplDesc.trim() || null,
+                          suitable_from_week: tplWeek,
+                          items: tplDraftItems,
+                          created_by: null,
+                          created_at: new Date().toISOString(),
+                        },
+                        ...prev,
+                      ]);
+                    }
+                    setTplName('');
+                    setTplDesc('');
+                    setTplWeek(0);
+                    setTplDraftItems([]);
+                    setTplMsg('Template saved.');
+                  } catch (err) {
+                    setTplMsg(err instanceof Error ? err.message : 'Unable to save template.');
+                  }
+                }}
+              >
+                Save template
+              </Button>
+            </div>
+            {tplDraftItems.length > 0 && (
+              <div className="divide-y divide-border/60 rounded-lg border border-border/60 bg-background">
+                {tplDraftItems.map((it, idx) => (
+                  <div key={`${it.title}-${idx}`} className="flex items-center justify-between px-3 py-2 text-xs">
+                    <div>
+                      <span className="font-semibold text-foreground">{it.title}</span>
+                      {it.sets_reps ? ` · ${it.sets_reps}` : ''}
+                      {it.duration_secs ? ` · ${formatDuration(it.duration_secs)}` : ''}
+                      {it.video_url ? ' · Video' : ' · Text only'}
+                    </div>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon"
+                      className="h-6 w-6 text-destructive"
+                      onClick={() => setTplDraftItems((prev) => prev.filter((_, i) => i !== idx))}
+                    >
+                      <Trash2 className="h-3.5 w-3.5" />
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+
+          {tplMsg && <p className="text-xs text-muted-foreground">{tplMsg}</p>}
+
+          {templates.length > 0 && (
+            <div className="divide-y divide-border/70 rounded-xl border border-border/70">
+              {templates.map((tpl) => (
+                <div key={tpl.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+                  <div>
+                    <p className="font-semibold text-foreground">
+                      {tpl.name}{' '}
+                      <Badge variant="outline" className="ml-1 text-[11px]">
+                        Week {tpl.suitable_from_week}+
+                      </Badge>
+                    </p>
+                    <p className="text-xs text-muted-foreground">
+                      {tpl.items.length} item{tpl.items.length === 1 ? '' : 's'}
+                      {tpl.description ? ` · ${tpl.description}` : ''}
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="text-destructive hover:text-destructive"
+                    onClick={async () => {
+                      if (isSupabaseConfigured) {
+                        await workoutPlanTemplatesRepo.remove(tpl.id);
+                      }
+                      setTemplates((prev) => prev.filter((t) => t.id !== tpl.id));
+                    }}
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      <Card className="border-border/60 shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-border px-6 py-4">
+          <div>
+            <h2 className="text-base font-semibold text-foreground">
+              Recommended recovery video guide
+            </h2>
+            <p className="text-xs text-muted-foreground">
+              Reference routines by post-op recovery week. Search the title on YouTube and paste its direct link via Add YouTube Video.
+            </p>
+          </div>
+          <Badge variant="outline">Reference</Badge>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-left text-sm">
+            <thead>
+              <tr className="border-b border-border bg-muted/40 text-xs font-semibold uppercase tracking-wide text-muted-foreground">
+                <th className="px-6 py-3">Week</th>
+                <th className="px-4 py-3">Category</th>
+                <th className="px-4 py-3">Intensity</th>
+                <th className="px-4 py-3">Duration</th>
+                <th className="px-6 py-3">Suggested routine</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-border/70">
+              {REFERENCE_GUIDE.map((row) => (
+                <tr key={row.title} className="hover:bg-muted/30">
+                  <td className="px-6 py-3 font-semibold text-foreground">Week {row.week}</td>
+                  <td className="px-4 py-3">
+                    <Badge variant="outline">{categoryLabel(row.category)}</Badge>
+                  </td>
+                  <td className="px-4 py-3 capitalize text-muted-foreground">{row.intensity}</td>
+                  <td className="px-4 py-3 tabular-nums text-muted-foreground">{row.duration}</td>
+                  <td className="px-6 py-3 text-foreground">{row.title}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </Card>
 
       {modalOpen && (
         <div

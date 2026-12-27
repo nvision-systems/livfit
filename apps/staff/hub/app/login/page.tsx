@@ -19,7 +19,7 @@ export default function StaffLoginPage() {
         <div className="w-full max-w-md">
           <div className="mb-10">
             <div className="mb-4 flex items-center gap-2.5">
-              <LiverCareIcon size={48} className="text-primary" />
+              <LiverCareIcon size={72} className="rounded-2xl shadow-sm" />
               <p className="text-xs font-bold uppercase tracking-[0.2em] text-muted-foreground">
                 LIVfit Staff Hub
               </p>

@@ -2,17 +2,22 @@
 
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
-import { Badge, Button, Card, CardContent } from '@livfit/ui';
+import { Badge, Button, Card, CardContent, Input, Label } from '@livfit/ui';
 import {
+  checkinsRepo,
   dailyTargetsRepo,
   DEFAULT_DAILY_TARGET,
   foodLogsRepo,
   isSupabaseConfigured,
+  RED_FLAG_SYMPTOMS,
   supabase,
+  SYMPTOM_OPTIONS,
   type UserOverview,
 } from '@livfit/lib';
 import {
   Activity,
+  AlertTriangle,
+  CheckCircle2,
   ChevronRight,
   Droplets,
   Dumbbell,
@@ -33,6 +38,11 @@ export default function PatientHomePage() {
   const [workoutsDone, setWorkoutsDone] = useState(isSupabaseConfigured ? 0 : 3);
   const [workoutsTarget, setWorkoutsTarget] = useState(5);
   const [meldScore, setMeldScore] = useState<number | null>(isSupabaseConfigured ? null : 14);
+  const [symptoms, setSymptoms] = useState<string[]>([]);
+  const [checkinWeight, setCheckinWeight] = useState('');
+  const [checkinTemp, setCheckinTemp] = useState('');
+  const [checkinSaved, setCheckinSaved] = useState(false);
+  const [checkinSaving, setCheckinSaving] = useState(false);
 
   useEffect(() => {
     if (!isSupabaseConfigured) return;
@@ -42,12 +52,19 @@ export default function PatientHomePage() {
       try {
         const { data: me } = await supabase.auth.getUser();
         if (!me.user || !active) return;
-        const [{ data: overview }, targetRow, dailyRows] = await Promise.all([
+        const [{ data: overview }, targetRow, dailyRows, todayCheckin] = await Promise.all([
           supabase.from('v_user_overview').select('*').eq('id', me.user.id).maybeSingle(),
           dailyTargetsRepo.getForUser(me.user.id),
           foodLogsRepo.getDailyTotals(me.user.id, today, today),
+          checkinsRepo.getByDate(me.user.id, today).catch(() => null),
         ]);
         if (!active) return;
+        if (todayCheckin) {
+          setSymptoms(todayCheckin.symptoms ?? []);
+          setCheckinWeight(todayCheckin.weight_kg != null ? String(todayCheckin.weight_kg) : '');
+          setCheckinTemp(todayCheckin.temperature_c != null ? String(todayCheckin.temperature_c) : '');
+          setCheckinSaved(true);
+        }
         const ov = overview as UserOverview | null;
         if (ov) {
           setName(ov.full_name?.split(' ')[0] || 'Patient');
@@ -82,6 +99,42 @@ export default function PatientHomePage() {
       active = false;
     };
   }, []);
+
+  const toggleSymptom = (val: string) => {
+    setCheckinSaved(false);
+    setSymptoms((prev) => (prev.includes(val) ? prev.filter((s) => s !== val) : [...prev, val]));
+  };
+
+  const handleSaveCheckin = async () => {
+    const wNum = parseFloat(checkinWeight);
+    const tNum = parseFloat(checkinTemp);
+    const hasRedFlag =
+      symptoms.some((s) => RED_FLAG_SYMPTOMS.has(s)) || (Number.isFinite(tNum) && tNum >= 38.0);
+    if (!isSupabaseConfigured) {
+      setCheckinSaved(true);
+      return;
+    }
+    setCheckinSaving(true);
+    try {
+      const { data: me } = await supabase.auth.getUser();
+      if (!me.user) return;
+      const now = new Date();
+      const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      await checkinsRepo.upsert({
+        user_id: me.user.id,
+        checkin_date: todayIso,
+        weight_kg: Number.isFinite(wNum) && wNum > 0 ? wNum : null,
+        temperature_c: Number.isFinite(tNum) && tNum >= 34 && tNum <= 43 ? tNum : null,
+        symptoms,
+        has_red_flag: hasRedFlag,
+      });
+      setCheckinSaved(true);
+    } catch (err) {
+      console.error('Failed to save daily check-in:', err);
+    } finally {
+      setCheckinSaving(false);
+    }
+  };
 
   const pct = (val: number, max: number) =>
     max > 0 ? Math.min(100, Math.max(0, Math.round((val / max) * 100))) : 0;
@@ -220,7 +273,7 @@ export default function PatientHomePage() {
         </Card>
 
         <Card className="border-border/60 shadow-sm">
-          <CardContent className="grid h-full grid-cols-3 gap-3 p-6">
+          <CardContent className="grid h-full grid-cols-3 gap-2 p-4 sm:gap-3 sm:p-6">
             {[
               { href: '/nutrition', label: 'Log food', sub: '5 meal slots', icon: Utensils },
               { href: '/profile', label: 'MELD-Na', sub: 'Update labs', icon: Activity },
@@ -229,7 +282,7 @@ export default function PatientHomePage() {
               <Link
                 key={action.href}
                 href={action.href}
-                className="flex flex-col items-start justify-between gap-3 rounded-xl border border-border bg-background p-4 transition-colors hover:bg-muted/50"
+                className="flex min-h-[84px] flex-col items-start justify-between gap-2 rounded-xl border border-border bg-background p-3 transition-colors hover:bg-muted/50 sm:gap-3 sm:p-4"
               >
                 <action.icon className="h-5 w-5 text-primary" />
                 <div>
@@ -241,6 +294,92 @@ export default function PatientHomePage() {
           </CardContent>
         </Card>
       </div>
+
+      {/* Daily Check-in (Symptom Red-Flags) */}
+      <Card className="border-border/60 shadow-sm">
+        <CardContent className="space-y-4 p-6">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-3">
+              <div
+                className={`flex h-10 w-10 items-center justify-center rounded-xl ${
+                  symptoms.some((s) => RED_FLAG_SYMPTOMS.has(s))
+                    ? 'bg-rose-50 text-rose-700'
+                    : 'bg-secondary text-primary'
+                }`}
+              >
+                {symptoms.some((s) => RED_FLAG_SYMPTOMS.has(s)) ? (
+                  <AlertTriangle className="h-5 w-5" />
+                ) : (
+                  <CheckCircle2 className="h-5 w-5" />
+                )}
+              </div>
+              <div>
+                <h2 className="text-base font-semibold text-foreground">Daily check-in</h2>
+                <p className="text-xs text-muted-foreground">
+                  Tap any symptoms today so your care team can act early.
+                </p>
+              </div>
+            </div>
+            {checkinSaved && <Badge variant="secondary">Saved today</Badge>}
+          </div>
+
+          <div className="flex flex-wrap gap-2">
+            {SYMPTOM_OPTIONS.map((opt) => {
+              const active = symptoms.includes(opt.value);
+              return (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => toggleSymptom(opt.value)}
+                  className={`rounded-full border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    active
+                      ? opt.redFlag
+                        ? 'border-rose-700 bg-rose-700 text-white'
+                        : 'border-primary bg-primary text-primary-foreground'
+                      : 'border-border bg-background text-foreground hover:bg-muted/50'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid gap-3 sm:grid-cols-[1fr_1fr_auto] sm:items-end">
+            <div className="space-y-1">
+              <Label htmlFor="checkin-weight" className="text-xs">Weight today (kg)</Label>
+              <Input
+                id="checkin-weight"
+                type="number"
+                step="0.1"
+                placeholder="Optional"
+                value={checkinWeight}
+                onChange={(e) => {
+                  setCheckinWeight(e.target.value);
+                  setCheckinSaved(false);
+                }}
+              />
+            </div>
+            <div className="space-y-1">
+              <Label htmlFor="checkin-temp" className="text-xs">Temp (°C)</Label>
+              <Input
+                id="checkin-temp"
+                type="number"
+                step="0.1"
+                placeholder="e.g. 36.8"
+                value={checkinTemp}
+                onChange={(e) => {
+                  setCheckinTemp(e.target.value);
+                  setCheckinSaved(false);
+                }}
+              />
+            </div>
+            <Button disabled={checkinSaving} onClick={() => void handleSaveCheckin()}>
+              {checkinSaving ? 'Saving...' : 'Save check-in'}
+            </Button>
+          </div>
+        </CardContent>
+      </Card>
 
       {/* Hydration Notice */}
       <div className="flex items-center gap-3 rounded-2xl border border-sky-200 bg-sky-50 px-5 py-4 text-sm text-sky-900">

@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Dumbbell,
+  FileText,
   LayoutDashboard,
   LogOut,
   MessageSquare,
@@ -48,6 +49,7 @@ const staffNav: SidebarItem[] = [
   { title: "Messages", href: "/messages", icon: MessageSquare, roles: ["platform_admin", "client_admin", "doctor", "nutritionist"] },
   { title: "Food Library", href: "/food-library", icon: Utensils, roles: ["platform_admin", "client_admin", "nutritionist"] },
   { title: "Workout Videos", href: "/workout-videos", icon: Dumbbell, roles: ["platform_admin", "client_admin", "doctor"] },
+  { title: "Blog", href: "/blog", icon: FileText, roles: ["platform_admin", "client_admin", "doctor", "nutritionist"] },
   { title: "Team & Invites", href: "/team", icon: ShieldCheck, roles: ["platform_admin", "client_admin"] },
 ];
 

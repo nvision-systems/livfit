@@ -97,6 +97,21 @@ export const GENDER_OPTIONS = [
 
 export const BLOOD_GROUP_OPTIONS = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'] as const;
 
+export const SYMPTOM_OPTIONS = [
+  { value: 'fever', label: 'Fever', redFlag: true },
+  { value: 'swelling', label: 'Swelling / edema', redFlag: true },
+  { value: 'jaundice', label: 'Yellowing (jaundice)', redFlag: true },
+  { value: 'low_urine', label: 'Low urine output', redFlag: true },
+  { value: 'confusion', label: 'Confusion', redFlag: true },
+  { value: 'fatigue', label: 'Fatigue', redFlag: false },
+] as const;
+
+export type SymptomKey = (typeof SYMPTOM_OPTIONS)[number]['value'];
+
+export const RED_FLAG_SYMPTOMS: ReadonlySet<string> = new Set(
+  SYMPTOM_OPTIONS.filter((s) => s.redFlag).map((s) => s.value)
+);
+
 export const SALUTATION_OPTIONS = ['Dr.', 'Mr.', 'Ms.', 'Mrs.', 'Prof.'] as const;
 
 export function formatStaffDisplayName(

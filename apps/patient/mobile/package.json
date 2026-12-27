@@ -8,6 +8,9 @@
     "clean": "rimraf .expo .turbo"
   },
   "dependencies": {
+    "@expo-google-fonts/audiowide": "^0.4.1",
+    "@expo-google-fonts/baloo-thambi-2": "^0.4.2",
+    "@expo-google-fonts/outfit": "^0.4.3",
     "@expo/metro-runtime": "^55.0.11",
     "@livfit/lib": "workspace:^",
     "@react-native-async-storage/async-storage": "^3.2.1",
@@ -15,6 +18,7 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "expo": "^55.0.23",
+    "expo-font": "^58.0.12",
     "expo-linear-gradient": "^58.0.4",
     "expo-router": "^55.0.14",
     "lucide-react-native": "^1.14.0",

@@ -37,6 +37,7 @@ DROP TABLE IF EXISTS public.notifications CASCADE;
 DROP TABLE IF EXISTS public.support_messages CASCADE;
 DROP TABLE IF EXISTS public.support_threads CASCADE;
 DROP TABLE IF EXISTS public.meld_records CASCADE;
+DROP TABLE IF EXISTS public.workout_plan_templates CASCADE;
 DROP TABLE IF EXISTS public.assigned_workouts CASCADE;
 DROP TABLE IF EXISTS public.workout_logs CASCADE;
 DROP TABLE IF EXISTS public.workout_videos CASCADE;
@@ -347,16 +348,34 @@ CREATE TRIGGER trg_workout_logs_snapshot
 CREATE TABLE public.assigned_workouts (
   id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   patient_id            UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
-  video_id              UUID NOT NULL REFERENCES public.workout_videos(id) ON DELETE CASCADE,
+  video_id              UUID REFERENCES public.workout_videos(id) ON DELETE SET NULL,
   video_title_snapshot  TEXT NOT NULL,
+  description           TEXT,
+  instructions          TEXT,
+  sets_reps             TEXT,
   category_snapshot     public.workout_category,
   intensity_snapshot    public.workout_intensity,
-  duration_secs         INTEGER NOT NULL CHECK (duration_secs > 0),
-  video_url_snapshot    TEXT NOT NULL,
+  duration_secs         INTEGER NOT NULL DEFAULT 0 CHECK (duration_secs >= 0),
+  video_url_snapshot    TEXT,
   assigned_by           UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
   created_at            TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 CREATE INDEX idx_assigned_workouts_patient ON public.assigned_workouts (patient_id, created_at DESC);
+
+-- 7.8c Reusable Workout Plan Templates (single-row JSONB items for low egress)
+CREATE TABLE public.workout_plan_templates (
+  id                 UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  name               TEXT NOT NULL,
+  description        TEXT,
+  suitable_from_week INTEGER NOT NULL DEFAULT 0 CHECK (suitable_from_week >= 0),
+  items              JSONB NOT NULL DEFAULT '[]'::jsonb,
+  created_by         UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_at         TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at         TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE TRIGGER trg_workout_plan_templates_updated_at
+  BEFORE UPDATE ON public.workout_plan_templates
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
 
 -- 7.9 Deterministic UNOS MELD-Na + MELD Records
 CREATE FUNCTION public.calculate_meld_na(
@@ -763,6 +782,13 @@ CREATE POLICY "workout_videos_manage_staff" ON public.workout_videos
   FOR ALL USING (public.is_staff()) WITH CHECK (public.is_staff());
 
 ALTER TABLE public.assigned_workouts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.workout_plan_templates ENABLE ROW LEVEL SECURITY;
+
+-- workout_plan_templates
+CREATE POLICY "workout_templates_select_staff" ON public.workout_plan_templates
+  FOR SELECT USING (public.is_staff());
+CREATE POLICY "workout_templates_manage_staff" ON public.workout_plan_templates
+  FOR ALL USING (public.is_staff()) WITH CHECK (public.is_staff());
 
 -- assigned_workouts
 CREATE POLICY "assigned_workouts_select_scoped" ON public.assigned_workouts
@@ -930,6 +956,61 @@ SELECT
   ), 0)::NUMERIC / 30.0 * 100, 0) AS diet_logged_pct_30d
 FROM public.profiles p
 WHERE p.role IN ('donor', 'recipient');
+
+-- 10. Daily Check-Ins (Symptom Red-Flags & Daily Weight/Temp)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.daily_checkins (
+  id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id        UUID NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
+  checkin_date   DATE NOT NULL DEFAULT CURRENT_DATE,
+  weight_kg      NUMERIC(5,1) CHECK (weight_kg IS NULL OR weight_kg > 0),
+  temperature_c  NUMERIC(4,1) CHECK (temperature_c IS NULL OR temperature_c BETWEEN 34.0 AND 43.0),
+  symptoms       TEXT[] NOT NULL DEFAULT '{}',
+  notes          TEXT,
+  has_red_flag   BOOLEAN NOT NULL DEFAULT false,
+  created_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  UNIQUE (user_id, checkin_date)
+);
+CREATE INDEX IF NOT EXISTS idx_daily_checkins_user_date ON public.daily_checkins (user_id, checkin_date DESC);
+CREATE INDEX IF NOT EXISTS idx_daily_checkins_red_flag ON public.daily_checkins (has_red_flag, checkin_date DESC) WHERE has_red_flag = true;
+CREATE TRIGGER trg_daily_checkins_updated_at
+  BEFORE UPDATE ON public.daily_checkins
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+ALTER TABLE public.daily_checkins ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "daily_checkins_select_scoped" ON public.daily_checkins
+  FOR SELECT USING (public.can_view_patient(user_id));
+CREATE POLICY "daily_checkins_manage_own" ON public.daily_checkins
+  FOR ALL USING (user_id = auth.uid()) WITH CHECK (user_id = auth.uid());
+
+-- 10b. Public SEO Blog Posts (staff-editable; public read when published)
+-- ============================================================================
+CREATE TABLE IF NOT EXISTS public.blog_posts (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  slug            TEXT UNIQUE NOT NULL,
+  title           TEXT NOT NULL,
+  description     TEXT NOT NULL DEFAULT '',
+  category        TEXT NOT NULL DEFAULT 'Recovery',
+  author          TEXT NOT NULL DEFAULT 'LIVfit Care Team',
+  body_md         TEXT NOT NULL DEFAULT '',
+  reading_minutes INTEGER NOT NULL DEFAULT 4 CHECK (reading_minutes > 0),
+  is_published    BOOLEAN NOT NULL DEFAULT false,
+  published_at    TIMESTAMPTZ,
+  created_by      UUID REFERENCES public.profiles(id) ON DELETE SET NULL,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  updated_at      TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE INDEX IF NOT EXISTS idx_blog_posts_published ON public.blog_posts (is_published, published_at DESC);
+CREATE TRIGGER trg_blog_posts_updated_at
+  BEFORE UPDATE ON public.blog_posts
+  FOR EACH ROW EXECUTE FUNCTION public.set_updated_at();
+
+ALTER TABLE public.blog_posts ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "blog_posts_select_public" ON public.blog_posts
+  FOR SELECT USING (is_published = true OR public.is_staff());
+CREATE POLICY "blog_posts_manage_staff" ON public.blog_posts
+  FOR ALL USING (public.is_staff()) WITH CHECK (public.is_staff());
 
 -- ============================================================================
 -- 11. Realtime Publication

@@ -14,6 +14,7 @@ export async function proxy(request: NextRequest) {
       '/messages',
       '/food-library',
       '/workout-videos',
+      '/blog',
       '/team',
       '/settings',
     ],

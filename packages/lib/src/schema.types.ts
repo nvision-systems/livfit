@@ -5,7 +5,7 @@
 
 import { MEAL_REMINDER_SCHEDULE } from './constants';
 
-export type V2UserRole =
+export type AppUserRole =
   | 'donor'
   | 'recipient'
   | 'doctor'
@@ -13,9 +13,9 @@ export type V2UserRole =
   | 'client_admin'
   | 'platform_admin';
 
-export const STAFF_ROLES: V2UserRole[] = ['platform_admin', 'client_admin', 'doctor', 'nutritionist'];
-export const ADMIN_ROLES: V2UserRole[] = ['platform_admin', 'client_admin'];
-export const PATIENT_ROLES: V2UserRole[] = ['donor', 'recipient'];
+export const STAFF_ROLES: AppUserRole[] = ['platform_admin', 'client_admin', 'doctor', 'nutritionist'];
+export const ADMIN_ROLES: AppUserRole[] = ['platform_admin', 'client_admin'];
+export const PATIENT_ROLES: AppUserRole[] = ['donor', 'recipient'];
 
 export interface Organization {
   id: string;
@@ -82,7 +82,7 @@ export interface Profile {
   phone: string | null;
   emergency_contact: string | null;
   avatar_url: string | null;
-  role: V2UserRole;
+  role: AppUserRole;
   gender: string | null;
   date_of_birth: string | null;
   blood_group: string | null;
@@ -160,7 +160,7 @@ export interface FoodLog {
   updated_at: string;
 }
 
-export interface DietPlanV2 {
+export interface DietPlanRecord {
   id: string;
   patient_id: string;
   name: string;
@@ -232,7 +232,7 @@ export type WorkoutVideoInput = {
   is_published?: boolean;
 };
 
-export interface WorkoutLogV2 {
+export interface WorkoutLogRecord {
   id: string;
   user_id: string;
   video_id: string | null;
@@ -248,14 +248,40 @@ export interface WorkoutLogV2 {
 export interface AssignedWorkout {
   id: string;
   patient_id: string;
-  video_id: string;
+  video_id: string | null;
   video_title_snapshot: string;
+  description?: string | null;
+  instructions?: string | null;
+  sets_reps?: string | null;
   category_snapshot: WorkoutCategory | null;
   intensity_snapshot: WorkoutIntensity | null;
   duration_secs: number;
-  video_url_snapshot: string;
+  video_url_snapshot: string | null;
   assigned_by: string | null;
   created_at: string;
+}
+
+export interface WorkoutPlanTemplateItem {
+  title: string;
+  description?: string | null;
+  instructions?: string | null;
+  sets_reps?: string | null;
+  category?: WorkoutCategory | null;
+  intensity?: WorkoutIntensity | null;
+  duration_secs: number;
+  video_id?: string | null;
+  video_url?: string | null;
+}
+
+export interface WorkoutPlanTemplate {
+  id: string;
+  name: string;
+  description: string | null;
+  suitable_from_week: number;
+  items: WorkoutPlanTemplateItem[];
+  created_by: string | null;
+  created_at: string;
+  updated_at?: string;
 }
 
 export interface MeldRecord {
@@ -480,7 +506,7 @@ export interface DietPlanProgress {
  * Computes `Day X of Y` progress stats for an active diet plan.
  */
 export function getDietPlanProgress(
-  plan: Pick<DietPlanV2, 'start_date' | 'end_date'>,
+  plan: Pick<DietPlanRecord, 'start_date' | 'end_date'>,
   now: Date = new Date()
 ): DietPlanProgress {
   const startParts = plan.start_date.match(/^(\d{4})-(\d{2})-(\d{2})$/);
@@ -515,7 +541,7 @@ export function getDietPlanProgress(
  * and `dd-MMM-yyyy` end date.
  */
 export function formatDietPlanLabel(
-  plan: Pick<DietPlanV2, 'name' | 'start_date' | 'end_date'>,
+  plan: Pick<DietPlanRecord, 'name' | 'start_date' | 'end_date'>,
   now: Date = new Date()
 ): string {
   const p = getDietPlanProgress(plan, now);
@@ -523,6 +549,35 @@ export function formatDietPlanLabel(
     return `${plan.name} · Day ${p.currentDay} of ${p.totalDays} · Ends ${p.endDateLabel}`;
   }
   return `${plan.name} · Day ${p.currentDay} · Ongoing`;
+}
+
+export interface BlogPostRecord {
+  id: string;
+  slug: string;
+  title: string;
+  description: string;
+  category: string;
+  author: string;
+  body_md: string;
+  reading_minutes: number;
+  is_published: boolean;
+  published_at: string | null;
+  created_by: string | null;
+  created_at: string;
+  updated_at?: string;
+}
+
+export interface DailyCheckin {
+  id: string;
+  user_id: string;
+  checkin_date: string;
+  weight_kg: number | null;
+  temperature_c: number | null;
+  symptoms: string[];
+  notes: string | null;
+  has_red_flag: boolean;
+  created_at: string;
+  updated_at: string;
 }
 
 export interface LocalDietReminder {

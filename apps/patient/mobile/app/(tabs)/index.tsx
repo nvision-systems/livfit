@@ -1,64 +1,100 @@
 import {
+  checkinsRepo,
   dailyTargetsRepo,
   DEFAULT_DAILY_TARGET,
   foodLogsRepo,
   formatDisplayDate,
   isSupabaseConfigured,
+  RED_FLAG_SYMPTOMS,
   supabase,
+  SYMPTOM_OPTIONS,
+  t,
+  type I18nKey,
   type UserOverview,
 } from '@livfit/lib';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import {
   Activity,
+  AlertTriangle,
   Bell,
+  CheckCircle2,
   ChevronRight,
+  Clock,
   Droplets,
   Dumbbell,
   Flame,
+  Heart,
   MessageSquare,
-  Plus,
+  ShieldCheck,
   Utensils,
 } from 'lucide-react-native';
 import { useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  NativeScrollEvent,
+  NativeSyntheticEvent,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { LiverCareIcon } from '../../components/ui/LiverCareIcon';
-import { ProgressBar } from '../../components/ui/primitives';
+import Svg, { Circle } from 'react-native-svg';
 import { NEUTRALS, ROLE_PALETTES } from '../../constants/palette';
 import { getDevBypassRole } from '../../lib/devAuth';
+import { useMobileLocale } from '../../lib/locale';
 
 export default function HomeDashboard() {
   const router = useRouter();
-  const [role, setRole] = useState<'recipient' | 'donor'>(
-    (getDevBypassRole() as 'recipient' | 'donor') ?? 'recipient'
-  );
+  const [locale] = useMobileLocale();
+  const bypassRole = getDevBypassRole();
+  const usePreview = !isSupabaseConfigured || bypassRole !== null;
+  const isDonorPreview = bypassRole === 'donor';
+
+  const [role, setRole] = useState<'recipient' | 'donor'>(bypassRole ?? 'recipient');
   const palette = ROLE_PALETTES[role];
 
-  const [userName, setUserName] = useState(isSupabaseConfigured ? 'Patient' : 'Arun');
-  const [weeksPostOp, setWeeksPostOp] = useState<number | null>(isSupabaseConfigured ? null : 6);
-  const [meldScore, setMeldScore] = useState<number | null>(isSupabaseConfigured ? null : 14);
+  const [userName, setUserName] = useState(
+    usePreview ? (isDonorPreview ? 'Meena' : 'Arun') : 'Patient'
+  );
+  const [weeksPostOp, setWeeksPostOp] = useState<number | null>(
+    usePreview ? (isDonorPreview ? 3 : 6) : null
+  );
+  const [meldScore, setMeldScore] = useState<number | null>(
+    usePreview ? (isDonorPreview ? null : 14) : null
+  );
   const [targets, setTargets] = useState(DEFAULT_DAILY_TARGET);
-  const [calVal, setCalVal] = useState(isSupabaseConfigured ? 0 : 1635);
-  const [protVal, setProtVal] = useState(isSupabaseConfigured ? 0 : 51);
-  const [saltVal, setSaltVal] = useState(isSupabaseConfigured ? 0 : 4.9);
-  const [fluidVal, setFluidVal] = useState(isSupabaseConfigured ? 0 : 740);
-  const [workoutsDone, setWorkoutsDone] = useState(isSupabaseConfigured ? 0 : 3);
+  const [calVal, setCalVal] = useState(usePreview ? (isDonorPreview ? 1840 : 1635) : 0);
+  const [protVal, setProtVal] = useState(usePreview ? (isDonorPreview ? 68 : 51) : 0);
+  const [saltVal, setSaltVal] = useState(usePreview ? (isDonorPreview ? 2.8 : 4.9) : 0);
+  const [fluidVal, setFluidVal] = useState(usePreview ? (isDonorPreview ? 1500 : 1140) : 0);
+  const [workoutsDone, setWorkoutsDone] = useState(usePreview ? (isDonorPreview ? 4 : 3) : 0);
   const [workoutsTarget, setWorkoutsTarget] = useState(5);
+  const [activeMetricIdx, setActiveMetricIdx] = useState(0);
+  const [symptoms, setSymptoms] = useState<string[]>([]);
+  const [checkinSaved, setCheckinSaved] = useState(false);
+  const [checkinSaving, setCheckinSaving] = useState(false);
 
   useEffect(() => {
-    if (!isSupabaseConfigured) return;
+    if (usePreview) return;
     let active = true;
     const today = new Date().toISOString().slice(0, 10);
     (async () => {
       try {
         const { data: me } = await supabase.auth.getUser();
         if (!me.user || !active) return;
-        const [{ data: overview }, targetRow, dailyRows] = await Promise.all([
+        const [{ data: overview }, targetRow, dailyRows, todayCheckin] = await Promise.all([
           supabase.from('v_user_overview').select('*').eq('id', me.user.id).maybeSingle(),
           dailyTargetsRepo.getForUser(me.user.id),
           foodLogsRepo.getDailyTotals(me.user.id, today, today),
+          checkinsRepo.getByDate(me.user.id, today).catch(() => null),
         ]);
         if (!active) return;
+        if (todayCheckin) {
+          setSymptoms(todayCheckin.symptoms ?? []);
+          setCheckinSaved(true);
+        }
         const ov = overview as UserOverview | null;
         if (ov) {
           setUserName(ov.full_name?.split(' ')[0] || 'Patient');
@@ -94,266 +130,440 @@ export default function HomeDashboard() {
     };
   }, []);
 
-  const roleLabel =
-    (role === 'donor' ? 'Donor' : 'Recipient') +
-    (weeksPostOp != null ? ` · Week ${weeksPostOp}` : '');
-  const calories = { value: calVal, target: targets.calories_kcal };
-  const protein = { value: protVal, target: targets.protein_g };
-  const salt = { value: saltVal, target: targets.salt_g };
-  const fluid = { value: fluidVal, target: targets.fluid_ml };
-  const workouts = { done: workoutsDone, target: workoutsTarget };
+  const toggleSymptom = (val: string) => {
+    setCheckinSaved(false);
+    setSymptoms((prev) => (prev.includes(val) ? prev.filter((s) => s !== val) : [...prev, val]));
+  };
+
+  const handleSaveCheckin = async () => {
+    const hasRedFlag = symptoms.some((s) => RED_FLAG_SYMPTOMS.has(s));
+    if (!isSupabaseConfigured) {
+      setCheckinSaved(true);
+      return;
+    }
+    setCheckinSaving(true);
+    try {
+      const { data: me } = await supabase.auth.getUser();
+      if (!me.user) return;
+      const now = new Date();
+      const todayIso = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+      await checkinsRepo.upsert({
+        user_id: me.user.id,
+        checkin_date: todayIso,
+        symptoms,
+        has_red_flag: hasRedFlag,
+      });
+      setCheckinSaved(true);
+    } catch (err) {
+      console.error('Failed to save mobile check-in:', err);
+    } finally {
+      setCheckinSaving(false);
+    }
+  };
+
+  const heroGradient: readonly [string, string, string] =
+    role === 'donor'
+      ? ['#5B21B6', '#8B5CF6', '#F8FAFC']
+      : ['#0B4F33', '#1E7A52', '#F8FAFC'];
+
+  const roleText = role === 'donor' ? 'Donor' : 'Recipient';
   const pct = (val: number, max: number) =>
-    max > 0 ? Math.min(999, Math.round((val / max) * 100)) : 0;
-  const calPct = pct(calories.value, calories.target);
-  const protPct = pct(protein.value, protein.target);
-  const saltPct = pct(salt.value, salt.target);
-  const fluidPct = pct(fluid.value, fluid.target);
-  const todayIso = new Date();
+    max > 0 ? Math.min(100, Math.round((val / max) * 100)) : 0;
+
+  const calPct = pct(calVal, targets.calories_kcal);
+  const saltPct = pct(saltVal, targets.salt_g);
+  const workoutPct =
+    workoutsTarget > 0 ? Math.min(100, Math.round((workoutsDone / workoutsTarget) * 100)) : 0;
+  const remainingWorkouts = Math.max(0, workoutsTarget - workoutsDone);
+
+  const ringR = 23;
+  const ringC = 2 * Math.PI * ringR;
+
+  const todayDate = new Date();
   const todayStr = formatDisplayDate(
-    `${todayIso.getFullYear()}-${String(todayIso.getMonth() + 1).padStart(2, '0')}-${String(todayIso.getDate()).padStart(2, '0')}`
+    `${todayDate.getFullYear()}-${String(todayDate.getMonth() + 1).padStart(2, '0')}-${String(todayDate.getDate()).padStart(2, '0')}`
   );
 
+  const metricCards = [
+    {
+      key: 'calories',
+      label: t('metrics.calories', locale),
+      value: `${calVal}`,
+      unit: 'kcal',
+      sub: `of ${targets.calories_kcal}`,
+      icon: Flame,
+      color: palette.primary,
+      bg: palette.secondary,
+    },
+    {
+      key: 'protein',
+      label: t('metrics.protein', locale),
+      value: `${protVal}`,
+      unit: 'g',
+      sub: `of ${targets.protein_g}g`,
+      icon: Utensils,
+      color: NEUTRALS.success,
+      bg: NEUTRALS.successBg,
+    },
+    {
+      key: 'salt',
+      label: t('metrics.salt', locale),
+      value: `${saltVal}`,
+      unit: 'g',
+      sub: `max ${targets.salt_g}g`,
+      icon: Activity,
+      color: saltPct >= 100 ? NEUTRALS.danger : NEUTRALS.warning,
+      bg: saltPct >= 100 ? NEUTRALS.dangerBg : NEUTRALS.warningBg,
+    },
+    {
+      key: 'fluid',
+      label: t('metrics.fluid', locale),
+      value: `${fluidVal}`,
+      unit: 'ml',
+      sub: `of ${targets.fluid_ml}ml`,
+      icon: Droplets,
+      color: NEUTRALS.fluid,
+      bg: NEUTRALS.fluidBg,
+    },
+  ];
+
+  const handleMetricsScroll = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
+    const x = e.nativeEvent.contentOffset.x;
+    const idx = Math.round(x / 160);
+    setActiveMetricIdx(Math.min(metricCards.length - 1, Math.max(0, idx)));
+  };
+
+  const scoreBoxValue = role === 'donor' ? `${calPct}%` : meldScore != null ? `${meldScore}` : '—';
+  const statusHeadline =
+    role === 'donor'
+      ? calPct >= 70
+        ? 'Great Progress'
+        : 'Keep Logging'
+      : meldScore != null
+        ? meldScore < 15
+          ? 'Stable Health'
+          : meldScore <= 24
+            ? 'Monitor Closely'
+            : 'High Priority'
+        : 'Complete Check-in';
+
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: palette.primary }]} edges={['top']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: heroGradient[0] }]} edges={['top']}>
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Curved Role-Colored Hero Header */}
-        <View style={[styles.hero, { backgroundColor: palette.primary }]}>
+        {/* Airy Gradient Hero Header (reference style) */}
+        <LinearGradient
+          colors={heroGradient}
+          locations={[0, 0.58, 1]}
+          style={styles.hero}
+        >
           <View style={styles.heroTop}>
             <View style={{ flex: 1 }}>
-              <View style={styles.datePill}>
+              <View style={styles.dateRow}>
                 <Text style={styles.dateText}>{todayStr}</Text>
+                {weeksPostOp != null && (
+                  <View style={styles.weekChip}>
+                    <Text style={styles.weekChipText}>Wk {weeksPostOp}</Text>
+                  </View>
+                )}
               </View>
               <Text style={styles.greeting}>Hello, {userName}!</Text>
-              <Text style={styles.heroSubtitle}>{roleLabel}</Text>
             </View>
-            <View style={styles.heroActions}>
+
+            <View style={styles.heroRight}>
               <Pressable
                 onPress={() => router.push('/notifications')}
-                style={styles.bellButton}
+                style={styles.circleIconBtn}
                 accessibilityLabel="Notifications"
               >
-                <Bell size={20} color="#FFFFFF" />
+                <Bell size={18} color="#0F172A" />
               </Pressable>
+
               <Pressable
                 onPress={() => router.push('/(tabs)/profile')}
-                style={styles.avatarCircle}
+                style={styles.avatarWrap}
+                accessibilityLabel="Profile"
               >
-                <LiverCareIcon size={26} color={palette.primary} />
+                <View style={[styles.avatarInner, { backgroundColor: palette.secondary }]}>
+                  <Text style={[styles.avatarLetter, { color: palette.primary }]}>
+                    {(userName || 'P').charAt(0).toUpperCase()}
+                  </Text>
+                </View>
+                <View style={styles.onlineDot} />
               </Pressable>
             </View>
           </View>
 
-          {/* Floating Status Summary Card */}
+          {/* Floating Score Summary Card */}
           <Pressable
             onPress={() => router.push('/(tabs)/profile')}
             style={styles.summaryCard}
           >
             <View
               style={[
-                styles.scoreRing,
-                { borderColor: palette.primary, backgroundColor: palette.secondary },
+                styles.scoreSquare,
+                { backgroundColor: palette.secondary, borderColor: palette.border },
               ]}
             >
-              <Text style={[styles.scoreText, { color: palette.primary }]}>
-                {meldScore ?? '—'}
+              <Text style={[styles.scoreSquareText, { color: palette.primary }]}>
+                {scoreBoxValue}
               </Text>
             </View>
+
             <View style={styles.summaryBody}>
-              <Text style={styles.summaryTitle}>
-                {role === 'donor' ? 'Donor Recovery' : 'MELD-Na Score'}
-              </Text>
-              <Text style={[styles.summarySub, { color: palette.mutedForeground }]}>
-                {weeksPostOp != null ? `Recovery week ${weeksPostOp}` : 'Tap to complete profile'} · On track
-              </Text>
-            </View>
-            <View style={[styles.statusPill, { backgroundColor: palette.secondary }]}>
-              <Text style={[styles.statusPillText, { color: palette.primary }]}>View</Text>
-            </View>
-          </Pressable>
-        </View>
-
-        {/* Quick Actions Strip */}
-        <View style={styles.quickRow}>
-          {[
-            { label: 'Log Meal', icon: Plus, bg: palette.secondary, color: palette.primary, route: '/(tabs)/nutrition' as const },
-            { label: 'Hydration', icon: Droplets, bg: NEUTRALS.fluidBg, color: NEUTRALS.fluid, route: '/(tabs)/nutrition' as const },
-            { label: 'Workouts', icon: Dumbbell, bg: NEUTRALS.successBg, color: NEUTRALS.success, route: '/(tabs)/workout' as const },
-            { label: 'Care Team', icon: MessageSquare, bg: '#F1F5F9', color: '#0F172A', route: '/(tabs)/chat' as const },
-          ].map((action) => {
-            const Icon = action.icon;
-            return (
-              <Pressable
-                key={action.label}
-                onPress={() => router.push(action.route)}
-                style={styles.quickItem}
-              >
-                <View style={[styles.quickIcon, { backgroundColor: action.bg }]}>
-                  <Icon size={18} color={action.color} />
+              <Text style={styles.summaryTitle}>{statusHeadline}</Text>
+              <View style={styles.metaRow}>
+                <View style={styles.metaItem}>
+                  <Heart size={12} color="#E11D48" fill="#E11D48" />
+                  <Text style={styles.metaText}>
+                    {role === 'donor' ? 'Energy' : 'MELD-Na'}
+                  </Text>
                 </View>
-                <Text style={styles.quickLabel}>{action.label}</Text>
-              </Pressable>
-            );
-          })}
-        </View>
+                <View style={styles.metaItem}>
+                  <ShieldCheck size={12} color={palette.primary} />
+                  <Text style={styles.metaText}>{roleText}</Text>
+                </View>
+              </View>
+            </View>
 
-        {/* Health Metrics Grid */}
+            <ChevronRight size={18} color="#94A3B8" />
+          </Pressable>
+        </LinearGradient>
+
+        {/* Health Metrics Horizontal Carousel */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Daily Metrics</Text>
+            <Text style={styles.sectionTitle}>Health Metrics</Text>
             <Pressable onPress={() => router.push('/(tabs)/nutrition')}>
               <Text style={[styles.sectionLink, { color: palette.primary }]}>See All</Text>
             </Pressable>
           </View>
 
-          <View style={styles.grid}>
-            <Pressable
-              onPress={() => router.push('/(tabs)/nutrition')}
-              style={styles.metricCard}
-            >
-              <View style={styles.metricTopRow}>
-                <View style={[styles.iconChip, { backgroundColor: palette.secondary }]}>
-                  <Flame size={18} color={palette.primary} />
-                </View>
-                <View style={[styles.pctBadge, { backgroundColor: palette.secondary }]}>
-                  <Text style={[styles.pctText, { color: palette.primary }]}>{calPct}%</Text>
-                </View>
-              </View>
-              <Text style={styles.metricValue}>
-                {calories.value}
-                <Text style={styles.metricUnit}> kcal</Text>
-              </Text>
-              <Text style={styles.metricLabel}>of {calories.target} kcal</Text>
-              <ProgressBar value={calories.value} max={calories.target} color={palette.primary} />
-            </Pressable>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.carouselContent}
+            snapToInterval={164}
+            decelerationRate="fast"
+            onScroll={handleMetricsScroll}
+            scrollEventThrottle={16}
+          >
+            {metricCards.map((item) => {
+              const Icon = item.icon;
+              return (
+                <Pressable
+                  key={item.key}
+                  onPress={() => router.push('/(tabs)/nutrition')}
+                  style={styles.metricCard}
+                >
+                  <View style={[styles.metricIconWrap, { backgroundColor: item.bg }]}>
+                    <Icon size={20} color={item.color} strokeWidth={2.2} />
+                  </View>
+                  <View style={styles.metricValueRow}>
+                    <Text style={styles.metricValue}>{item.value}</Text>
+                    <Text style={styles.metricUnit}>{item.unit}</Text>
+                  </View>
+                  <Text style={styles.metricLabel}>{item.label}</Text>
+                  <Text style={styles.metricSub}>{item.sub}</Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
 
-            <Pressable
-              onPress={() => router.push('/(tabs)/nutrition')}
-              style={styles.metricCard}
-            >
-              <View style={styles.metricTopRow}>
-                <View style={[styles.iconChip, { backgroundColor: NEUTRALS.successBg }]}>
-                  <Utensils size={18} color={NEUTRALS.success} />
-                </View>
-                <View style={[styles.pctBadge, { backgroundColor: NEUTRALS.successBg }]}>
-                  <Text style={[styles.pctText, { color: NEUTRALS.success }]}>{protPct}%</Text>
-                </View>
-              </View>
-              <Text style={styles.metricValue}>
-                {protein.value}
-                <Text style={styles.metricUnit}> g</Text>
-              </Text>
-              <Text style={styles.metricLabel}>Protein · {protein.target}g</Text>
-              <ProgressBar
-                value={protein.value}
-                max={protein.target}
-                color={NEUTRALS.success}
-              />
-            </Pressable>
-
-            <Pressable
-              onPress={() => router.push('/(tabs)/nutrition')}
-              style={styles.metricCard}
-            >
-              <View style={styles.metricTopRow}>
-                <View style={[styles.iconChip, { backgroundColor: saltPct >= 100 ? NEUTRALS.dangerBg : NEUTRALS.warningBg }]}>
-                  <Activity size={18} color={saltPct >= 100 ? NEUTRALS.danger : NEUTRALS.warning} />
-                </View>
-                <View style={[styles.pctBadge, { backgroundColor: saltPct >= 100 ? NEUTRALS.dangerBg : NEUTRALS.warningBg }]}>
-                  <Text style={[styles.pctText, { color: saltPct >= 100 ? NEUTRALS.danger : NEUTRALS.warning }]}>{saltPct}%</Text>
-                </View>
-              </View>
-              <Text style={styles.metricValue}>
-                {salt.value}
-                <Text style={styles.metricUnit}> g</Text>
-              </Text>
-              <Text style={styles.metricLabel}>Salt limit · {salt.target}g</Text>
-              <ProgressBar
-                value={salt.value}
-                max={salt.target}
-                color={saltPct >= 100 ? NEUTRALS.danger : NEUTRALS.warning}
-              />
-            </Pressable>
-
-            <Pressable
-              onPress={() => router.push('/(tabs)/nutrition')}
-              style={styles.metricCard}
-            >
-              <View style={styles.metricTopRow}>
-                <View style={[styles.iconChip, { backgroundColor: NEUTRALS.fluidBg }]}>
-                  <Droplets size={18} color={NEUTRALS.fluid} />
-                </View>
-                <View style={[styles.pctBadge, { backgroundColor: NEUTRALS.fluidBg }]}>
-                  <Text style={[styles.pctText, { color: NEUTRALS.fluid }]}>{fluidPct}%</Text>
-                </View>
-              </View>
-              <Text style={styles.metricValue}>
-                {fluid.value}
-                <Text style={styles.metricUnit}> ml</Text>
-              </Text>
-              <Text style={styles.metricLabel}>Fluid · {fluid.target}ml</Text>
-              <ProgressBar
-                value={fluid.value}
-                max={fluid.target}
-                color={NEUTRALS.fluid}
-              />
-            </Pressable>
+          {/* Carousel Pagination Dots */}
+          <View style={styles.dotsRow}>
+            {metricCards.map((item, idx) => {
+              const active = idx === activeMetricIdx;
+              return (
+                <View
+                  key={item.key}
+                  style={[
+                    styles.dot,
+                    active
+                      ? { width: 20, backgroundColor: palette.primary }
+                      : { width: 6, backgroundColor: '#CBD5E1' },
+                  ]}
+                />
+              );
+            })}
           </View>
         </View>
 
-        {/* Weekly Workouts Card */}
+        {/* Activity Card (matches reference right-aligned ring) */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Weekly Recovery</Text>
+            <Text style={styles.sectionTitle}>Activity</Text>
             <Pressable onPress={() => router.push('/(tabs)/workout')}>
-              <Text style={[styles.sectionLink, { color: palette.primary }]}>Workouts</Text>
+              <Text style={[styles.sectionLink, { color: palette.primary }]}>See All</Text>
             </Pressable>
           </View>
 
-          <Pressable
-            onPress={() => router.push('/(tabs)/workout')}
-            style={styles.workoutCard}
-          >
-            <View style={[styles.workoutIcon, { backgroundColor: palette.secondary }]}>
-              <Dumbbell size={22} color={palette.primary} />
-            </View>
-            <View style={styles.workoutBody}>
-              <Text style={styles.workoutTitle}>
-                {workouts.done} of {workouts.target} sessions done
-              </Text>
-              <Text style={styles.metricLabel}>Guided YouTube Unlisted workouts</Text>
-              <View style={{ marginTop: 8 }}>
-                <ProgressBar
-                  value={workouts.done}
-                  max={workouts.target}
-                  color={palette.primary}
-                />
+          <View style={styles.activityCard}>
+            <Pressable
+              onPress={() => router.push('/(tabs)/workout')}
+              style={styles.activityTop}
+            >
+              <View style={{ flex: 1, gap: 3 }}>
+                <Text style={styles.activityTitle}>
+                  {remainingWorkouts === 0
+                    ? 'Weekly Goal Reached'
+                    : workoutsDone > 0
+                      ? 'Active Recovery'
+                      : 'Start Today'}
+                </Text>
+                <Text style={styles.activitySub}>
+                  {remainingWorkouts === 0
+                    ? 'Great consistency this week!'
+                    : `You need ${remainingWorkouts} more session${remainingWorkouts === 1 ? '' : 's'} this week`}
+                </Text>
               </View>
-            </View>
-            <ChevronRight size={18} color={palette.mutedForeground} />
-          </Pressable>
+
+              <View style={styles.ringWrap}>
+                <Svg width={56} height={56}>
+                  <Circle
+                    cx={28}
+                    cy={28}
+                    r={ringR}
+                    stroke="#E2E8F0"
+                    strokeWidth={4.5}
+                    fill="none"
+                  />
+                  <Circle
+                    cx={28}
+                    cy={28}
+                    r={ringR}
+                    stroke={palette.primary}
+                    strokeWidth={4.5}
+                    fill="none"
+                    strokeDasharray={`${ringC}`}
+                    strokeDashoffset={ringC - (ringC * workoutPct) / 100}
+                    strokeLinecap="round"
+                    transform="rotate(-90 28 28)"
+                  />
+                </Svg>
+                <Text style={[styles.ringLabel, { color: palette.primary }]}>
+                  {workoutsDone}/{workoutsTarget}
+                </Text>
+              </View>
+            </Pressable>
+
+            <View style={styles.cardDivider} />
+
+            <Pressable
+              onPress={() => router.push('/(tabs)/workout')}
+              style={styles.sessionRow}
+            >
+              <View style={[styles.sessionIcon, { backgroundColor: palette.secondary }]}>
+                <Dumbbell size={18} color={palette.primary} />
+              </View>
+              <View style={{ flex: 1, gap: 3 }}>
+                <Text style={styles.sessionTitle}>Guided Recovery Routine</Text>
+                <View style={styles.metaRow}>
+                  <View style={styles.metaItem}>
+                    <Clock size={12} color="#64748B" />
+                    <Text style={styles.metaText}>YouTube Unlisted</Text>
+                  </View>
+                  <View style={styles.metaItem}>
+                    <Flame size={12} color="#D97706" />
+                    <Text style={styles.metaText}>Safe for week {weeksPostOp ?? '—'}</Text>
+                  </View>
+                </View>
+              </View>
+              <ChevronRight size={18} color="#94A3B8" />
+            </Pressable>
+          </View>
         </View>
 
-        {/* Care Team Quick Link */}
+        {/* Daily Check-In (Symptom Red-Flags) */}
+        <View style={styles.section}>
+          <View style={styles.activityCard}>
+            <View style={styles.activityTop}>
+              <View
+                style={[
+                  styles.sessionIcon,
+                  {
+                    backgroundColor: symptoms.some((s) => RED_FLAG_SYMPTOMS.has(s))
+                      ? NEUTRALS.dangerBg
+                      : palette.secondary,
+                  },
+                ]}
+              >
+                {symptoms.some((s) => RED_FLAG_SYMPTOMS.has(s)) ? (
+                  <AlertTriangle size={18} color={NEUTRALS.danger} />
+                ) : (
+                  <CheckCircle2 size={18} color={palette.primary} />
+                )}
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.sessionTitle}>{t('checkin.title', locale)}</Text>
+                <Text style={styles.activitySub}>
+                  {checkinSaved ? t('checkin.saved', locale) : 'Tap any symptoms today'}
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.symptomWrap}>
+              {SYMPTOM_OPTIONS.map((opt) => {
+                const active = symptoms.includes(opt.value);
+                return (
+                  <Pressable
+                    key={opt.value}
+                    onPress={() => toggleSymptom(opt.value)}
+                    style={[
+                      styles.symptomChip,
+                      active
+                        ? {
+                            backgroundColor: opt.redFlag ? NEUTRALS.danger : palette.primary,
+                            borderColor: opt.redFlag ? NEUTRALS.danger : palette.primary,
+                          }
+                        : { backgroundColor: '#F8FAFC', borderColor: '#E2E8F0' },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.symptomText,
+                        { color: active ? '#FFFFFF' : '#334155' },
+                      ]}
+                    >
+                      {t(`symptoms.${opt.value}` as I18nKey, locale)}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <Pressable
+              onPress={() => void handleSaveCheckin()}
+              disabled={checkinSaving}
+              style={[
+                styles.checkinBtn,
+                { backgroundColor: palette.primary, opacity: checkinSaving ? 0.7 : 1 },
+              ]}
+            >
+              <Text style={styles.checkinBtnText}>
+                {checkinSaving ? '...' : checkinSaved ? t('checkin.saved', locale) : t('checkin.save', locale)}
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+
+        {/* Care Team Quick Card */}
         <View style={styles.section}>
           <Pressable
             onPress={() => router.push('/(tabs)/chat')}
-            style={[
-              styles.helpCard,
-              { borderColor: palette.border, backgroundColor: '#FFFFFF' },
-            ]}
+            style={styles.careCard}
           >
-            <View style={[styles.iconChip, { backgroundColor: palette.secondary }]}>
+            <View style={[styles.metricIconWrap, { backgroundColor: palette.secondary }]}>
               <MessageSquare size={18} color={palette.primary} />
             </View>
             <View style={{ flex: 1 }}>
-              <Text style={styles.summaryTitle}>Ask your care team</Text>
-              <Text style={styles.metricLabel}>Message your doctor or nutritionist</Text>
+              <Text style={styles.sessionTitle}>Ask your care team</Text>
+              <Text style={styles.activitySub}>Message your doctor or nutritionist</Text>
             </View>
-            <ChevronRight size={18} color={palette.mutedForeground} />
+            <ChevronRight size={18} color="#94A3B8" />
           </Pressable>
         </View>
       </ScrollView>
@@ -367,122 +577,93 @@ const styles = StyleSheet.create({
   },
   scroll: {
     flex: 1,
-    backgroundColor: '#F7F5F2',
+    backgroundColor: '#F8FAFC',
   },
   scrollContent: {
     paddingBottom: 28,
   },
   hero: {
     paddingHorizontal: 20,
-    paddingTop: 12,
-    paddingBottom: 28,
-    borderBottomLeftRadius: 32,
-    borderBottomRightRadius: 32,
-    gap: 20,
+    paddingTop: 14,
+    paddingBottom: 20,
+    gap: 18,
   },
   heroTop: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 12,
   },
-  datePill: {
-    alignSelf: 'flex-start',
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    marginBottom: 8,
+  dateRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginBottom: 4,
   },
   dateText: {
+    color: 'rgba(255,255,255,0.9)',
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  weekChip: {
+    backgroundColor: 'rgba(255,255,255,0.22)',
+    borderRadius: 999,
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  weekChipText: {
     color: '#FFFFFF',
     fontSize: 11,
-    fontWeight: '600',
+    fontWeight: '700',
   },
   greeting: {
     color: '#FFFFFF',
-    fontSize: 27,
+    fontSize: 24,
     fontWeight: '700',
     letterSpacing: -0.4,
   },
-  heroSubtitle: {
-    color: 'rgba(255,255,255,0.82)',
-    fontSize: 13,
-    fontWeight: '500',
-    marginTop: 2,
-  },
-  heroActions: {
+  heroRight: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 10,
   },
-  bellButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: 'rgba(255,255,255,0.18)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  avatarCircle: {
-    width: 46,
-    height: 46,
-    borderRadius: 23,
+  circleIconBtn: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    boxShadow: '0px 4px 12px rgba(15, 23, 42, 0.14)',
+    boxShadow: '0px 4px 12px rgba(15, 23, 42, 0.12)',
   },
-  statusPill: {
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 999,
+  avatarWrap: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: '#FFFFFF',
+    padding: 2,
+    boxShadow: '0px 4px 12px rgba(15, 23, 42, 0.12)',
   },
-  statusPillText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-  quickRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingHorizontal: 20,
-    marginTop: 18,
-    gap: 8,
-  },
-  quickItem: {
+  avatarInner: {
     flex: 1,
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 16,
-    paddingVertical: 12,
-    paddingHorizontal: 4,
-    boxShadow: '0px 2px 8px rgba(15, 23, 42, 0.04)',
-  },
-  quickIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 12,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  quickLabel: {
-    fontSize: 11,
-    fontWeight: '600',
-    color: '#334155',
+  avatarLetter: {
+    fontSize: 18,
+    fontWeight: '800',
   },
-  metricTopRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  pctBadge: {
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: 999,
-  },
-  pctText: {
-    fontSize: 11,
-    fontWeight: '700',
+  onlineDot: {
+    position: 'absolute',
+    right: 0,
+    bottom: 0,
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    backgroundColor: '#22C55E',
+    borderWidth: 2,
+    borderColor: '#FFFFFF',
   },
   summaryCard: {
     flexDirection: 'row',
@@ -490,43 +671,56 @@ const styles = StyleSheet.create({
     gap: 14,
     backgroundColor: '#FFFFFF',
     borderRadius: 22,
-    padding: 16,
-    boxShadow: '0px 6px 18px rgba(15, 23, 42, 0.08)',
+    padding: 14,
+    boxShadow: '0px 8px 24px rgba(15, 23, 42, 0.08)',
   },
-  scoreRing: {
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    borderWidth: 3,
+  scoreSquare: {
+    width: 58,
+    height: 58,
+    borderRadius: 16,
+    borderWidth: 1.5,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  scoreText: {
-    fontSize: 18,
+  scoreSquareText: {
+    fontSize: 22,
     fontWeight: '800',
+    letterSpacing: -0.5,
   },
   summaryBody: {
     flex: 1,
-    gap: 2,
+    gap: 5,
   },
   summaryTitle: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
     color: '#0F172A',
   },
-  summarySub: {
+  metaRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 12,
+  },
+  metaItem: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  metaText: {
     fontSize: 12,
+    color: '#64748B',
     fontWeight: '500',
   },
   section: {
-    paddingHorizontal: 20,
-    marginTop: 22,
+    marginTop: 18,
     gap: 12,
   },
   sectionHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    paddingHorizontal: 20,
   },
   sectionTitle: {
     fontSize: 16,
@@ -537,25 +731,32 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
   },
-  grid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
+  carouselContent: {
+    paddingHorizontal: 20,
     gap: 12,
   },
   metricCard: {
-    width: '48%',
+    width: 152,
     backgroundColor: '#FFFFFF',
     borderRadius: 20,
     padding: 16,
-    gap: 8,
-    boxShadow: '0px 2px 10px rgba(15, 23, 42, 0.04)',
+    gap: 6,
+    borderWidth: 1,
+    borderColor: '#F1F5F9',
+    boxShadow: '0px 4px 14px rgba(15, 23, 42, 0.04)',
   },
-  iconChip: {
-    width: 36,
-    height: 36,
+  metricIconWrap: {
+    width: 38,
+    height: 38,
     borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
+    marginBottom: 4,
+  },
+  metricValueRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 3,
   },
   metricValue: {
     fontSize: 22,
@@ -569,41 +770,116 @@ const styles = StyleSheet.create({
     color: '#64748B',
   },
   metricLabel: {
-    fontSize: 12,
-    color: '#64748B',
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#334155',
   },
-  workoutCard: {
+  metricSub: {
+    fontSize: 11,
+    color: '#94A3B8',
+  },
+  dotsRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    padding: 16,
-    boxShadow: '0px 2px 10px rgba(15, 23, 42, 0.04)',
-  },
-  workoutIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: 16,
-    alignItems: 'center',
     justifyContent: 'center',
+    gap: 6,
   },
-  workoutBody: {
-    flex: 1,
-    gap: 2,
+  dot: {
+    height: 6,
+    borderRadius: 3,
   },
-  workoutTitle: {
-    fontSize: 15,
+  activityCard: {
+    marginHorizontal: 20,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: '#F1F5F9',
+    padding: 16,
+    gap: 14,
+    boxShadow: '0px 4px 14px rgba(15, 23, 42, 0.04)',
+  },
+  activityTop: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+  },
+  activityTitle: {
+    fontSize: 16,
     fontWeight: '700',
     color: '#0F172A',
   },
-  helpCard: {
+  activitySub: {
+    fontSize: 12,
+    color: '#64748B',
+  },
+  ringWrap: {
+    width: 56,
+    height: 56,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  ringLabel: {
+    position: 'absolute',
+    fontSize: 13,
+    fontWeight: '800',
+  },
+  cardDivider: {
+    height: 1,
+    backgroundColor: '#F1F5F9',
+  },
+  sessionRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 14,
+    gap: 12,
+  },
+  sessionIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sessionTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: '#0F172A',
+  },
+  careCard: {
+    marginHorizontal: 20,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: '#FFFFFF',
     borderRadius: 20,
     borderWidth: 1,
+    borderColor: '#F1F5F9',
     padding: 16,
-    boxShadow: '0px 2px 10px rgba(15, 23, 42, 0.04)',
+    boxShadow: '0px 4px 14px rgba(15, 23, 42, 0.04)',
+  },
+  symptomWrap: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+  },
+  symptomChip: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+  },
+  symptomText: {
+    fontSize: 12,
+    fontWeight: '600',
+  },
+  checkinBtn: {
+    height: 40,
+    borderRadius: 12,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkinBtnText: {
+    color: '#FFFFFF',
+    fontSize: 14,
+    fontWeight: '700',
   },
 });

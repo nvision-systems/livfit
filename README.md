@@ -1,255 +1,133 @@
-# LivFit Monorepo
+# LIVfit Monorepo
 
-Welcome to the LivFit platform. This is a high-performance monorepo powered by **Turborepo** and **pnpm**, designed for scalability and consistent multi-platform development.
+Multi-tenant liver transplant prehab & recovery platform powered by **Turborepo**, **pnpm@9**, **Next.js 16**, **Expo / React Native**, and **Supabase**.
 
-## 🏗 Architecture Overview
+> **Zero-AI Scope:** All features are deterministic and clinically grounded (e.g., standard UNOS MELD-Na formula, YouTube Unlisted workouts only, low-egress Supabase queries).
 
-The project is organized into two primary categories to separate customer experiences from internal business tools.
+---
+
+## Architecture Overview
 
 ### Applications (`/apps`)
 
-#### 📱 Client Apps (Customer-facing)
-*   **`@livfit/web`** (Port 7000): The main patient/user web application.
-*   **`@livfit/mobile`** (Port 8081): The cross-platform mobile app (Expo/React Native).
-
-#### 🏥 Staff Apps (Internal/Professional)
-*   **`@livfit/staff`** (Port 7001): Unified Command Center for all internal operations.
-    *   **Admin Access**: `http://localhost:7001/admin`
-    *   **Dietician Access**: `http://localhost:7001/dietician`
-    *   **Content Management**: `http://localhost:7001/content`
-    *   **Partner/Vendor Portal**: `http://localhost:7001/external`
-
-> [!NOTE]
-> All staff portals are consolidated into a single application to reduce hosting costs. Access is managed via Role-Based Access Control (RBAC).
-
-### 📝 Content Management System (CMS)
-The platform includes a custom-built, lightweight CMS for staff to distribute education:
-*   **Rich Text Editor**: Powered by React-Quill, optimized for clean healthcare content.
-*   **YouTube Integration**: Support for standard 16:9 videos and 9:16 vertical **YouTube Shorts**.
-*   **Unified Tagging**: Centralized tagging system (`posts` table) for cross-platform discovery.
+| Package | Path | Dev Port | Description |
+|---------|------|----------|-------------|
+| `@livfit/web` | `apps/patient/web` | `7000` | Patient Web Portal |
+| `@livfit/staff` | `apps/staff/hub` | `7001` | Unified Staff Hub (Admin, Doctor, Nutritionist) |
+| `@livfit/mobile` | `apps/patient/mobile` | `8085` | Patient Mobile App (Expo / React Native; strict port lock on Windows) |
 
 ### Shared Packages (`/packages`)
-*   **`@livfit/ui`**: The central Design System. Shared React components (Buttons, Cards, etc.) using Tailwind CSS.
-*   **`@livfit/lib`**: Core business logic, database schemas, and shared TypeScript models.
-    *   `index.ts` (Client-Safe Entrypoint): Lightweight, client-friendly logic. Excludes server-only Next.js modules and controllers to prevent `next/server` compiling and throwing `__dirname is not defined` crashes inside native clients.
-    *   `server.ts` (Server-Safe Entrypoint): Full Next-specific middleware proxies, Supabase server auth, and API route controllers.
-*   **`@livfit/ai`**: (New) Centralized AI services, prompt templates, and provider integrations.
-*   **`@livfit/lib/proxy`**: Shared authentication logic and RBAC guards.
+
+- **`@livfit/ui`**: Shared web design system (Tailwind CSS v4 + Radix UI) — `Button`, `Card`, `Badge`, `Input`, `DateInput`, `Label`, `Switch`, `Sidebar`, `Footer`, `YoutubePlayer`, `LoginForm`, `LiverCareIcon`, `toast`, `cn`.
+- **`@livfit/lib`**:
+  - `src/index.ts` (client-safe entrypoint for mobile & browser; zero Next.js server imports)
+  - `src/server.ts` (Next.js server helpers, `createSharedProxy`, `createSupabaseAdminClient`)
+  - `src/constants.ts` (canonical `ROLE_LABELS`, `ROLE_MESSAGE_COLORS`, `GENDER_OPTIONS`, `BLOOD_GROUP_OPTIONS`, `SALUTATION_OPTIONS`, `MEAL_TYPE_OPTIONS`, `DEFAULT_DAILY_TARGET`, etc.)
+  - `src/validators.ts` (zero-dependency `isValidEmail`, `isValidPhone`, `normalizePhone`, `splitPhone`, `COUNTRY_CODE_OPTIONS`)
+  - `src/repositories/livfit.repositories.ts` (low-egress explicit-select repos with `.limit()` caps)
+  - `src/supabase/client.ts` (SSR-compatible chunked cookies on web + pluggable `AsyncStorage` on mobile)
 
 ---
 
-## 🔐 Unified Authentication Architecture
+## Routes
 
-The platform uses a standardized, modular authentication system shared across all entry points.
+### Patient Web (`@livfit/web`) & Mobile (`@livfit/mobile`)
+- **Auth & Onboarding:** `/login`, `/signup` (Recipient/Donor + E.164 contacts + email confirmation), `/forgot-password`, `/onboarding/setup`
+- **Core:** `/home` (`Home`), `/nutrition` (`Diet`: `Food Entry | Metrics`), `/workouts` (`Workouts`: `Goal & Log | Videos`), `/messages` (Realtime Care Team chat), `/profile` (Vitals, MELD-Na, reminders, support), `/notifications`
 
-### 1. The "Proxy" Convention
-Following Next.js 16+ best practices, we have migrated from legacy `middleware.ts` to the **Proxy** pattern. 
-*   **Logic Location**: `@livfit/lib/src/proxy/auth_logic.ts`
-*   **Usage**: Each app defines a `proxy.ts` file that imports the shared `validateClinicalSession` logic.
-
-### 2. Role-Based Access Control (RBAC)
-User access is strictly enforced using these categories:
-*   **Clinical Roles**: `HEPATOLOGIST`, `TRANSPLANT_COORDINATOR`, `DIETICIAN`, `DOCTOR`. (Access to `/dietician`)
-*   **Staff Roles**: `ADMIN`, `SUPERADMIN`, `HEALTH_EDUCATOR`. (Access to `/admin`, `/content`)
-*   **External Roles**: `RESEARCHER`, `INSURANCE`. (Access to `/external`)
-
-### 3. Shared UI Module
-The **`LoginForm`** is a unified component located in `@livfit/ui`. 
-*   It handles both **Patient** and **Staff** login variants.
-*   It is used by both `@livfit/web` and `@livfit/staff`, ensuring that security patches applied to the UI library instantly protect all portals.
+### Staff Hub (`@livfit/staff`)
+- `/login` (invite-only; no public signup)
+- `/home` (dashboard, org snapshot, activity log)
+- `/organizations` (`platform_admin` only)
+- `/patients` & `/patients/[id]` (`Summary | Diet | Workout`, care team assignment within same org, CSV export)
+- `/messages` (merged inbox including Help Requests; Realtime)
+- `/food-library` (food menu, default `Water`, default daily targets, reusable plan templates)
+- `/workout-videos` (YouTube Unlisted only, `suitable_from_week`)
+- `/team` & `/team/[id]` (admin-only: invites, credentials, granular patient unassign)
+- `/settings` (staff profile & credentials, alert toggles, support contact)
 
 ---
 
+## Roles & Theme Palettes (Multi-Tenant RBAC)
+
+Access is enforced by Next.js 16 **`proxy.ts`** (`@livfit/lib/src/proxy/auth_logic.ts`) and Supabase **Row-Level Security (`can_view_patient()`)**:
+
+| Role | Access Scope | Accent Color |
+|------|--------------|--------------|
+| `recipient` | Own records only | Forest Emerald (`#0B4F33`) |
+| `donor` | Own records only | Royal Violet (`#5B21B6`) |
+| `doctor` | Assigned patients only (`patient_assignments`) | Clinical Navy (`#1E3A5F`) |
+| `nutritionist` | Assigned patients only (`patient_assignments`) | Sage Olive (`#4D5E26`) |
+| `client_admin` | Own `organization_id` (invites doctors/nutritionists) | Slate Charcoal (`#1F2937`) |
+| `platform_admin` | All organizations (invites `client_admin`) | Slate Charcoal (`#1F2937`) |
+
+- **Typography (Web):** `Audiowide` for the `LIVFIT` logo (`font-logo`), `Outfit` for body text (`font-sans`), `JetBrains Mono` for monospace.
+- **Display date format:** `dd-MMM-yyyy` (ISO `YYYY-MM-DD` for DB/API/date inputs).
+
 ---
 
-## 🚀 Getting Started
+## Database Setup (Supabase)
+
+- **Authoritative schema:** [`supabase/reset_and_recreate.sql`](supabase/reset_and_recreate.sql) (full idempotent schema, RLS helpers, triggers, views, Realtime publication, `livfit-care` org seed, and `Water` seed).
+- **Staff role accounts:** Create users in **Supabase Dashboard → Authentication → Users** first (or via SQL); `reset_and_recreate.sql` automatically promotes `seyonnexalabs@gmail.com` (`platform_admin`) and `admin@livfit.app` (`client_admin`) when present.
+- **Low-egress design:** Explicit column selects, `.limit()` caps, single-row JSONB `diet_plan_templates`, and snapshot columns (`food_name_snapshot`, `video_title_snapshot`, `sender_name`, `sender_role`).
+
+---
+
+## Getting Started
 
 ### Prerequisites
-*   Node.js (LTS)
-*   pnpm (`npm install -g pnpm`)
+- Node.js (LTS)
+- `pnpm@9` (`npm install -g pnpm`)
 
-### Installation
+### Install
 ```bash
 pnpm install
 ```
 
-### Development
-Start all applications simultaneously:
-```bash
-pnpm dev
+### Environment Variables (Single Root `.env`)
+Configure a single root `.env` (gitignored; do not create app-level `.env` copies):
+```env
+NEXT_PUBLIC_SUPABASE_URL=...
+NEXT_PUBLIC_SUPABASE_ANON_KEY=...
+EXPO_PUBLIC_SUPABASE_URL=...
+EXPO_PUBLIC_SUPABASE_ANON_KEY=...
+# Server-only (Staff Hub /api/invites)
+SUPABASE_SERVICE_ROLE_KEY=...
 ```
 
-#### Running Individual Applications
-If you only want to run a specific application (to save system resources or focus on one portal), use the `--filter` flag:
-
-*   **Patient Web**: `pnpm dev --filter @livfit/web` (Port 7000)
-*   **Staff Hub**: `pnpm dev --filter @livfit/staff` (Port 7001)
-*   **Mobile App**: `pnpm dev --filter @livfit/mobile` (Port 8085)
-    *   *Port 8085 is strictly enforced to bypass Windows security and local McAfee port locks.*
-    *   *Scan the QR code with **Expo Go** (Android/iOS).*
-    *   *Press **`w`** to run in the browser.*
-    *   *Press **`a`** for Android Emulator or **`i`** for iOS Simulator.*
-*   **AI Service**: `pnpm dev --filter @livfit/ai`
-
-#### 📱 Working with Emulators
-To test the mobile app on your development machine:
-
-*   **Android Emulator**:
-    1.  Open **Android Studio** > **Device Manager**.
-    2.  Start your Virtual Device (AVD).
-    3.  Once booted, press **`a`** in the Expo terminal to sync.
-*   **iOS Simulator** (macOS only):
-    1.  Ensure **Xcode** is installed.
-    2.  Press **`i`** in the Expo terminal to boot the simulator.
-*   **Web Preview**:
-    1.  Press **`w`** in the Expo terminal to open the mobile app in your browser.
-
-You can also run commands for specific apps from the root:
+### Run Development Servers
 ```bash
-# Build only the web app
+pnpm dev --filter @livfit/web      # Patient Web (port 7000)
+pnpm dev --filter @livfit/staff    # Staff Hub (port 7001)
+pnpm dev --filter @livfit/mobile   # Mobile Expo (port 8085)
+```
+
+### Build & Maintenance
+```bash
 pnpm build --filter @livfit/web
-
-# Install a dependency to a specific app
-pnpm add <package-name> --filter @livfit/staff
+pnpm build --filter @livfit/staff
+pnpm lint
+pnpm kill    # Stop lingering Node processes (Windows)
+pnpm clean   # Remove build & cache folders (.next, .turbo, dist)
 ```
-
-### 🧹 Maintenance Commands
-We have customized scripts to handle the common "zombie process" issues in Windows development:
-
-*   **`pnpm kill`**: Force-stops all background Node processes (use if a port is stuck).
-*   **`pnpm clean`**: Kills processes AND wipes all build/cache folders (`.next`, `.turbo`, `dist`).
-*   **`pnpm lint`**: Runs linting across the entire monorepo.
 
 ---
 
-## 📱 Mobile Deployment (App Store & Play Store)
+## Deployment
 
-The mobile application uses **Expo EAS** for production builds.
+### Vercel (2 Projects)
+1. **Patient Web:** Root Directory `apps/patient/web` — set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`.
+2. **Staff Hub:** Root Directory `apps/staff/hub` — set `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`.
+- Enable **"Include source files outside of the Root Directory"** on both projects so they can resolve `packages/`.
 
-### 1. Setup EAS
-Ensure you have the EAS CLI installed globally:
+### Mobile (Expo EAS)
 ```bash
-npm install -g eas-cli
-```
-Login to your Expo account:
-```bash
-eas login
-```
-
-### 2. Create Production Builds
-Run these commands from the root (Turbo will handle the context) or from `apps/patient/mobile`:
-
-*   **Android (Play Store)**:
-    ```bash
-    pnpm --filter @livfit/mobile exec eas build --platform android
-    ```
-*   **iOS (App Store)**:
-    ```bash
-    pnpm --filter @livfit/mobile exec eas build --platform ios
-    ```
-
-### 3. Submit to Stores
-Once the build is finished on the Expo dashboard:
-```bash
-pnpm --filter @livfit/mobile exec eas submit --platform all
+pnpm --filter @livfit/mobile exec eas build --platform android
+pnpm --filter @livfit/mobile exec eas build --platform ios
 ```
 
 ---
 
-## 🛠 Tech Stack
-*   **Framework**: Next.js 16 (App Router)
-*   **Mobile**: Expo / React Native
-*   **Monorepo Tooling**: Turbo + pnpm
-*   **Styling**: Tailwind CSS v4
-*   **Database/Auth**: Supabase
-*   **Icons**: Lucide React / Lucide React Native
-
----
-
-## 💰 Service Limits (Free Tier Status)
-
-As of today, this project is optimized to run entirely on **Free Tiers**. Below are the limits for each service:
-
-| Service | Free Limit | Purpose |
-| :--- | :--- | :--- |
-| **Supabase** | 500MB DB / 50k Users | Database, Authentication, and Storage |
-| **Expo EAS** | 30 Build Credits / Mo | Mobile App Store Builds |
-| **Vercel** | 100GB Bandwidth / Mo | Web Hosting (Web & Staff Hub) |
-| **GitHub** | 2,000 Actions Mins / Mo | Automated Testing and CI/CD |
-
----
-
-## 🔑 Production Environment Configuration
-
-When moving from local development to production, you must configure your environment variables in your hosting provider's dashboard.
-
-### 📐 Vercel Setup
-You should create **two separate projects** in Vercel:
-
-1.  **Patient Website**: Set Root Directory to `apps/patient/web`.
-2.  **Staff Hub**: Set Root Directory to `apps/staff/hub`.
-
-*   **Crucial:** Ensure the option **"Include source files outside of the Root Directory"** is enabled so the apps can access the shared `packages/` folder.
-*   **Environment Variables**: Add all keys found in `.env.example`.
-
-### 🏠 Hostinger Setup (Managed Node.js)
-1.  Go to your **Hostinger Panel** > **Node.js Dashboard**.
-2.  Select your application and go to the **Environment Variables** section.
-3.  Input your keys and values there.
-4.  Restart the application to apply the changes.
-
----
-
-## 🤝 External Collaboration (Vendor Guide)
-
-If you are an external team or vendor contributing to the LivFit platform, please follow these standards to ensure compatibility and security:
-
-### 1. Where to Build
-All external tools should be developed within:
-`apps/staff/hub/app/external/your-module-name/`
-
-### 2. Use the Design System
-**DO NOT** create custom CSS or unbranded buttons. You must use the unified Design System to ensure brand consistency across all tools.
-
-#### How to use @livfit/ui:
-Import components directly from the workspace package:
-
-```tsx
-import { Button, Card, Input, Label, Sidebar } from "@livfit/ui";
-
-export default function MyVendorModule() {
-  return (
-    <Card className="p-6">
-      <Label>Project Name</Label>
-      <Input placeholder="Enter details..." />
-      <Button variant="primary">Submit Data</Button>
-    </Card>
-  );
-}
-```
-
-#### Available UI Components:
-*   **Layout**: `Sidebar` (generic navigation), `Card` (content containers).
-*   **Forms**: `Input`, `Label`, `Checkbox`, `Switch`, `Textarea`.
-*   **Actions**: `Button` (with primary, ghost, and destructive variants).
-*   **Media**: `YoutubePlayer` (supports 16:9 and 9:16 vertical modes).
-*   **Feedback**: `Badge` (status chips).
-
-### 3. Shared Logic & Utilities
-*   **`@livfit/lib`**: Use this for all database queries (Supabase) and shared business logic.
-*   **`cn()` Utility**: For tailwind class merging, import from `@livfit/ui`:
-    ```tsx
-    import { cn } from "@livfit/ui";
-    // Usage: <div className={cn("base-class", condition && "active-class")} />
-    ```
-
-### 4. Environment Setup
-1.  Copy `apps/staff/hub/.env.example` to `.env`.
-2.  Add your specific API keys to the `.env` file.
-3.  **DO NOT** commit your `.env` file to Git.
-
-### 5. Code Standards
-*   **TypeScript**: All new code must be 100% Type-safe.
-*   **Tailwind v4**: Follow the theme tokens defined in `globals.css`. Do not use arbitrary values unless absolutely necessary.
-*   **Linting**: Run `pnpm lint` before submitting a Pull Request.
-*   **PR Review**: All external code must be reviewed by the LivFit Core Team.
+## Testing
+See [`TESTING.md`](TESTING.md) for the end-to-end verification checklist across Auth, RBAC, Diet, Workouts, Messages, Notifications, and Vitals.

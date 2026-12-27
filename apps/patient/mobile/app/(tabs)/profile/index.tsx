@@ -8,18 +8,22 @@ import {
   GENDER_OPTIONS,
   isSupabaseConfigured,
   isValidPhone,
+  LOCALE_OPTIONS,
   meldRepo,
   normalizePhone,
   ROLE_LABELS,
   ROLE_MESSAGE_COLORS,
   splitPhone,
   supabase,
+  t,
 } from '@livfit/lib';
+import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import {
-  Activity,
   Bell,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   HeartPulse,
   LifeBuoy,
   LogOut,
@@ -31,34 +35,74 @@ import {
 } from 'lucide-react-native';
 import { Alert, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import Svg, { Path } from 'react-native-svg';
 import { CountryCodePicker } from '../../../components/ui/CountryCodePicker';
 import { DateInput } from '../../../components/ui/DateInput';
 import { Badge, Button, Input } from '../../../components/ui/primitives';
 import { NEUTRALS, ROLE_PALETTES } from '../../../constants/palette';
+import { getDevBypassRole } from '../../../lib/devAuth';
+import { useMobileLocale } from '../../../lib/locale';
 
 export default function ProfileTabScreen() {
   const router = useRouter();
-  const [fullName, setFullName] = useState(isSupabaseConfigured ? 'Patient' : 'Arun K');
-  const [email, setEmail] = useState(isSupabaseConfigured ? '' : 'john@example.com');
-  const [role, setRole] = useState<'recipient' | 'donor'>('recipient');
-  const [surgeryDate, setSurgeryDate] = useState(isSupabaseConfigured ? '' : '2026-11-12');
-  const [gender, setGender] = useState('');
-  const [dateOfBirth, setDateOfBirth] = useState('');
-  const [bloodGroup, setBloodGroup] = useState('');
-  const [heightCm, setHeightCm] = useState('');
-  const [weightKg, setWeightKg] = useState('');
+  const [locale, setLocale] = useMobileLocale();
+  const bypassRole = getDevBypassRole();
+  const usePreview = !isSupabaseConfigured || bypassRole !== null;
+  const isDonorPreview = bypassRole === 'donor';
+
+  const [fullName, setFullName] = useState(
+    usePreview ? (isDonorPreview ? 'Meena Sundaram' : 'Arun Kumar') : 'Patient'
+  );
+  const [email, setEmail] = useState(
+    usePreview ? (isDonorPreview ? 'meena@example.com' : 'arun@example.com') : ''
+  );
+  const [role, setRole] = useState<'recipient' | 'donor'>(bypassRole ?? 'recipient');
+  const [surgeryDate, setSurgeryDate] = useState(
+    usePreview ? (isDonorPreview ? '2026-12-03' : '2026-11-12') : ''
+  );
+  const [gender, setGender] = useState(
+    usePreview ? (isDonorPreview ? 'female' : 'male') : ''
+  );
+  const [dateOfBirth, setDateOfBirth] = useState(
+    usePreview ? (isDonorPreview ? '1994-09-22' : '1988-05-14') : ''
+  );
+  const [bloodGroup, setBloodGroup] = useState(
+    usePreview ? (isDonorPreview ? 'A+' : 'O+') : ''
+  );
+  const [heightCm, setHeightCm] = useState(
+    usePreview ? (isDonorPreview ? '160' : '172') : ''
+  );
+  const [weightKg, setWeightKg] = useState(
+    usePreview ? (isDonorPreview ? '58' : '68') : ''
+  );
   const [phoneCode, setPhoneCode] = useState(DEFAULT_COUNTRY_CODE);
-  const [phone, setPhone] = useState('');
+  const [phone, setPhone] = useState(
+    usePreview ? (isDonorPreview ? '9840123456' : '9876543210') : ''
+  );
   const [emergencyCode, setEmergencyCode] = useState(DEFAULT_COUNTRY_CODE);
-  const [emergencyContact, setEmergencyContact] = useState('');
+  const [emergencyContact, setEmergencyContact] = useState(
+    usePreview ? (isDonorPreview ? '9840099988' : '9876500000') : ''
+  );
   const [contactSaved, setContactSaved] = useState(false);
   const [inr, setInr] = useState('1.4');
   const [bilirubin, setBilirubin] = useState('1.8');
   const [creatinine, setCreatinine] = useState('1.1');
   const [sodium, setSodium] = useState('135');
-  const [meldScore, setMeldScore] = useState<number | null>(isSupabaseConfigured ? null : 14);
+  const [meldScore, setMeldScore] = useState<number | null>(
+    usePreview ? (isDonorPreview ? null : 14) : null
+  );
   const [emailAlerts, setEmailAlerts] = useState(true);
   const [alertsEnabled, setAlertsEnabled] = useState(true);
+  const [openSection, setOpenSection] = useState<'account' | 'meld' | 'prefs' | 'support' | null>('account');
+
+  const toggleSection = (key: 'account' | 'meld' | 'prefs' | 'support') => {
+    setOpenSection((prev) => (prev === key ? null : key));
+  };
+
+  const heroGradient: readonly [string, string, string] =
+    role === 'donor'
+      ? ['#5B21B6', '#8B5CF6', '#F8FAFC']
+      : ['#0B4F33', '#1E7A52', '#F8FAFC'];
 
   const palette = ROLE_PALETTES[role];
   const roleColors = ROLE_MESSAGE_COLORS[role];
@@ -66,7 +110,7 @@ export default function ProfileTabScreen() {
   const bmi = calculateBmi(parseFloat(heightCm), parseFloat(weightKg));
 
   useEffect(() => {
-    if (!isSupabaseConfigured) return;
+    if (usePreview) return;
     let active = true;
     (async () => {
       try {
@@ -204,14 +248,20 @@ export default function ProfileTabScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: palette.primary }]} edges={['top']}>
+    <SafeAreaView style={[styles.safe, { backgroundColor: heroGradient[0] }]} edges={['top']}>
       <ScrollView
         style={styles.scroll}
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}
       >
-        {/* Curved Role-Colored Hero Header */}
-        <View style={[styles.hero, { backgroundColor: palette.primary }]}>
+        {/* Curved Role-Colored Gradient Hero Header */}
+        <LinearGradient
+          colors={heroGradient}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.hero}
+        >
+          <View style={[styles.heroGlowRing, { pointerEvents: 'none' }]} />
           <View style={styles.heroRow}>
             <View style={styles.avatarRing}>
               <Text style={[styles.avatarText, { color: palette.primary }]}>
@@ -249,23 +299,36 @@ export default function ProfileTabScreen() {
               <Text style={styles.glanceValue}>{meldScore != null ? String(meldScore) : '—'}</Text>
             </View>
           </View>
-        </View>
+        </LinearGradient>
 
         <View style={styles.body}>
-          {/* Account & Vitals Card */}
+          {/* Account & Vitals Collapsible Card */}
           <View style={styles.card}>
-            <View style={styles.cardHeader}>
+            <Pressable
+              onPress={() => toggleSection('account')}
+              style={styles.cardHeader}
+            >
               <View style={styles.cardHeaderLeft}>
                 <View style={[styles.iconChip, { backgroundColor: palette.secondary }]}>
                   <User size={16} color={palette.primary} />
                 </View>
                 <View>
-                  <Text style={styles.cardTitle}>Account &amp; vitals</Text>
+                  <Text style={styles.cardTitle}>{t('profile.account', locale)}</Text>
                   <Text style={styles.cardSubtitle}>Personal, clinical, and emergency contact</Text>
                 </View>
               </View>
-              {contactSaved && <Badge variant="secondary" label="Saved" />}
-            </View>
+              <View style={styles.headerRight}>
+                {contactSaved && <Badge variant="secondary" label="Saved" />}
+                {openSection === 'account' ? (
+                  <ChevronUp size={18} color="#64748B" />
+                ) : (
+                  <ChevronDown size={18} color="#64748B" />
+                )}
+              </View>
+            </Pressable>
+
+            {openSection === 'account' && (
+              <>
 
             <View style={styles.fieldGroup}>
               <Text style={styles.label}>Full name</Text>
@@ -390,27 +453,99 @@ export default function ProfileTabScreen() {
             </View>
 
             <Button label="Save profile & vitals" onPress={handleSaveContacts} />
+              </>
+            )}
           </View>
 
-          {/* MELD-Na Calculator */}
+          {/* MELD-Na Calculator Collapsible Card */}
           <View style={styles.card}>
-            <View style={styles.cardHeader}>
+            <Pressable
+              onPress={() => toggleSection('meld')}
+              style={styles.cardHeader}
+            >
               <View style={styles.cardHeaderLeft}>
                 <View style={[styles.iconChip, { backgroundColor: '#EFF6FF' }]}>
                   <HeartPulse size={16} color="#1D4ED8" />
                 </View>
                 <View>
-                  <Text style={styles.cardTitle}>MELD-Na Calculator</Text>
+                  <Text style={styles.cardTitle}>{t('profile.meld', locale)}</Text>
                   <Text style={styles.cardSubtitle}>UNOS standard formula</Text>
                 </View>
               </View>
-              {meldScore !== null && (
-                <View style={[styles.scoreBadge, { backgroundColor: palette.secondary }]}>
-                  <Text style={[styles.scoreBadgeText, { color: palette.primary }]}>
-                    Score {meldScore}
+              <View style={styles.headerRight}>
+                {meldScore !== null && (
+                  <View style={[styles.scoreBadge, { backgroundColor: palette.secondary }]}>
+                    <Text style={[styles.scoreBadgeText, { color: palette.primary }]}>
+                      {meldScore}
+                    </Text>
+                  </View>
+                )}
+                {openSection === 'meld' ? (
+                  <ChevronUp size={18} color="#64748B" />
+                ) : (
+                  <ChevronDown size={18} color="#64748B" />
+                )}
+              </View>
+            </Pressable>
+
+            {openSection === 'meld' && (
+              <>
+            {/* Segmented Arc Gauge (reference style) */}
+            <View style={{ alignItems: 'center', marginVertical: 4 }}>
+              <View style={{ width: 200, height: 120, alignItems: 'center', justifyContent: 'flex-end' }}>
+                <Svg width={200} height={116} viewBox="0 0 200 116">
+                  {/* Low (6-14) */}
+                  <Path
+                    d="M 22 104 A 78 78 0 0 1 68 32"
+                    stroke={meldScore != null && meldScore <= 14 ? NEUTRALS.success : '#D1FAE5'}
+                    strokeWidth={14}
+                    strokeLinecap="round"
+                    fill="none"
+                  />
+                  {/* Moderate (15-24) */}
+                  <Path
+                    d="M 80 28 A 78 78 0 0 1 120 28"
+                    stroke={meldScore != null && meldScore >= 15 && meldScore <= 24 ? NEUTRALS.warning : '#FEF3C7'}
+                    strokeWidth={14}
+                    strokeLinecap="round"
+                    fill="none"
+                  />
+                  {/* High (25-40) */}
+                  <Path
+                    d="M 132 32 A 78 78 0 0 1 178 104"
+                    stroke={meldScore != null && meldScore >= 25 ? NEUTRALS.danger : '#FFE4E6'}
+                    strokeWidth={14}
+                    strokeLinecap="round"
+                    fill="none"
+                  />
+                </Svg>
+                <View style={{ position: 'absolute', bottom: 8, alignItems: 'center' }}>
+                  <Text style={{ fontSize: 34, fontWeight: '800', color: '#0F172A', letterSpacing: -0.8 }}>
+                    {meldScore ?? '—'}
+                  </Text>
+                  <Text style={{ fontSize: 11, fontWeight: '600', color: '#64748B' }}>
+                    {meldScore == null
+                      ? 'Out of 40'
+                      : meldScore <= 14
+                        ? 'Stable (6–14)'
+                        : meldScore <= 24
+                          ? 'Moderate (15–24)'
+                          : 'High Priority (25–40)'}
                   </Text>
                 </View>
-              )}
+              </View>
+              <View style={{ flexDirection: 'row', gap: 12, marginTop: 4 }}>
+                {[
+                  { label: '6–14 Stable', color: NEUTRALS.success },
+                  { label: '15–24 Moderate', color: NEUTRALS.warning },
+                  { label: '25–40 High', color: NEUTRALS.danger },
+                ].map((tier) => (
+                  <View key={tier.label} style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                    <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: tier.color }} />
+                    <Text style={{ fontSize: 10, fontWeight: '600', color: '#64748B' }}>{tier.label}</Text>
+                  </View>
+                ))}
+              </View>
             </View>
 
             <View style={styles.twoCol}>
@@ -436,18 +571,61 @@ export default function ProfileTabScreen() {
             </View>
 
             <Button variant="outline" label="Calculate & save MELD-Na" onPress={handleCalculate} />
+              </>
+            )}
           </View>
 
-          {/* Preferences & Quick Actions */}
+          {/* Preferences & Quick Actions Collapsible Card */}
           <View style={styles.card}>
-            <View style={styles.cardHeader}>
+            <Pressable
+              onPress={() => toggleSection('prefs')}
+              style={styles.cardHeader}
+            >
               <View style={styles.cardHeaderLeft}>
                 <View style={[styles.iconChip, { backgroundColor: NEUTRALS.successBg }]}>
                   <ShieldCheck size={16} color={NEUTRALS.success} />
                 </View>
-                <Text style={styles.cardTitle}>Preferences</Text>
+                <Text style={styles.cardTitle}>{t('profile.preferences', locale)}</Text>
+              </View>
+              {openSection === 'prefs' ? (
+                <ChevronUp size={18} color="#64748B" />
+              ) : (
+                <ChevronDown size={18} color="#64748B" />
+              )}
+            </Pressable>
+
+            {openSection === 'prefs' && (
+              <>
+
+            <View style={styles.settingRow}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.settingTitle}>{t('common.language', locale)} / மொழி</Text>
+                <Text style={styles.cardSubtitle}>English &amp; தமிழ்</Text>
+              </View>
+              <View style={{ flexDirection: 'row', gap: 6 }}>
+                {LOCALE_OPTIONS.map((opt) => {
+                  const active = locale === opt.value;
+                  return (
+                    <Pressable
+                      key={opt.value}
+                      onPress={() => void setLocale(opt.value)}
+                      style={[
+                        styles.chipSmall,
+                        active
+                          ? { backgroundColor: palette.primary, borderColor: palette.primary }
+                          : { backgroundColor: '#F8FAFC', borderColor: '#CBD5E1' },
+                      ]}
+                    >
+                      <Text style={[styles.chipText, { color: active ? '#FFFFFF' : '#334155' }]}>
+                        {opt.nativeLabel}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
               </View>
             </View>
+
+            <View style={styles.rowDivider} />
 
             <View style={styles.settingRow}>
               <View style={{ flex: 1 }}>
@@ -500,24 +678,37 @@ export default function ProfileTabScreen() {
             <Pressable onPress={handleSignOut} style={styles.linkRow}>
               <View style={styles.cardHeaderLeft}>
                 <LogOut size={18} color={NEUTRALS.danger} />
-                <Text style={[styles.settingTitle, { color: NEUTRALS.danger }]}>Sign out</Text>
+                <Text style={[styles.settingTitle, { color: NEUTRALS.danger }]}>{t('common.signOut', locale)}</Text>
               </View>
             </Pressable>
+              </>
+            )}
           </View>
 
-          {/* Support & Contact */}
+          {/* Support & Contact Collapsible Card */}
           <View style={styles.card}>
-            <View style={styles.cardHeader}>
+            <Pressable
+              onPress={() => toggleSection('support')}
+              style={styles.cardHeader}
+            >
               <View style={styles.cardHeaderLeft}>
                 <View style={[styles.iconChip, { backgroundColor: '#F1F5F9' }]}>
                   <LifeBuoy size={16} color="#334155" />
                 </View>
                 <View>
-                  <Text style={styles.cardTitle}>Support &amp; Contact</Text>
+                  <Text style={styles.cardTitle}>{t('profile.support', locale)}</Text>
                   <Text style={styles.cardSubtitle}>Technical help with the app</Text>
                 </View>
               </View>
-            </View>
+              {openSection === 'support' ? (
+                <ChevronUp size={18} color="#64748B" />
+              ) : (
+                <ChevronDown size={18} color="#64748B" />
+              )}
+            </Pressable>
+
+            {openSection === 'support' && (
+              <>
 
             <Pressable
               onPress={() => Linking.openURL('mailto:info@theStratup.com')}
@@ -540,6 +731,8 @@ export default function ProfileTabScreen() {
             </Pressable>
 
             <Text style={styles.footerBrand}>theStratup.com</Text>
+              </>
+            )}
           </View>
         </View>
       </ScrollView>
@@ -565,6 +758,22 @@ const styles = StyleSheet.create({
     borderBottomLeftRadius: 32,
     borderBottomRightRadius: 32,
     gap: 18,
+    overflow: 'hidden',
+  },
+  heroGlowRing: {
+    position: 'absolute',
+    right: -48,
+    top: -48,
+    width: 160,
+    height: 160,
+    borderRadius: 80,
+    borderWidth: 20,
+    borderColor: 'rgba(255,255,255,0.08)',
+  },
+  headerRight: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
   heroRow: {
     flexDirection: 'row',

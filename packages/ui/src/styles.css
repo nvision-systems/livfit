@@ -5,6 +5,7 @@
 
 @theme {
   --font-sans: var(--font-sans);
+  --font-tamil: var(--font-tamil);
   --font-logo: var(--font-logo);
   --font-serif: var(--font-serif);
   --font-mono: var(--font-mono);
@@ -30,6 +31,10 @@
     height: 100%;
     font-size: 16px;
     @apply bg-background text-foreground font-sans;
+  }
+  [data-lang="ta"],
+  html[lang="ta"] body {
+    font-family: var(--font-tamil), var(--font-sans), sans-serif;
   }
 }
 

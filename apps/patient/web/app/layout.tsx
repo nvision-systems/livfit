@@ -1,10 +1,23 @@
-import type { Metadata } from "next";
-import { Outfit, Audiowide, JetBrains_Mono } from "next/font/google";
+import type { Metadata, Viewport } from "next";
+import { Outfit, Audiowide, JetBrains_Mono, Baloo_Thambi_2 } from "next/font/google";
 import "./globals.css";
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
 
 const fontSans = Outfit({
   subsets: ["latin"],
   variable: "--font-sans",
+  display: "swap",
+});
+
+const fontTamil = Baloo_Thambi_2({
+  subsets: ["tamil", "latin"],
+  weight: ["400", "500", "600", "700"],
+  variable: "--font-tamil",
   display: "swap",
 });
 
@@ -34,8 +47,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${fontSans.variable} ${fontLogo.variable} ${fontMono.variable}`}>
-      <body className="font-sans text-[15px] leading-relaxed antialiased min-h-screen bg-slate-50/50">
+    <html lang="en" className={`${fontSans.variable} ${fontTamil.variable} ${fontLogo.variable} ${fontMono.variable}`}>
+      <body className="font-sans text-base leading-relaxed antialiased min-h-screen bg-slate-50/50">
         {children}
         <Toaster />
       </body>

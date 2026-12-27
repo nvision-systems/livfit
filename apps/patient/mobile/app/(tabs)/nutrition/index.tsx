@@ -12,7 +12,7 @@ import {
   MEAL_TYPE_OPTIONS,
   mealPlanRepo,
   supabase,
-  type DietPlanV2,
+  type DietPlanRecord,
   type FoodLibraryItem,
   type MealPlanItem,
   type MealType,
@@ -145,7 +145,7 @@ export default function DietTabScreen() {
   const [targets, setTargets] = useState(DEFAULT_DAILY_TARGET);
   const [library, setLibrary] = useState<FoodLibraryItem[]>(isSupabaseConfigured ? [] : PREVIEW_LIBRARY);
   const [mealPlan, setMealPlan] = useState<MealPlanItem[]>(isSupabaseConfigured ? [] : PREVIEW_PLAN);
-  const [activePlan, setActivePlan] = useState<DietPlanV2 | null>(
+  const [activePlan, setActivePlan] = useState<DietPlanRecord | null>(
     isSupabaseConfigured
       ? null
       : {

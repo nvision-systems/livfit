@@ -13,7 +13,7 @@ import {
   workoutVideosRepo,
   type AssignedWorkout,
   type WorkoutIntensity,
-  type WorkoutLogV2,
+  type WorkoutLogRecord,
   type WorkoutVideo,
 } from '@livfit/lib';
 import { CheckCircle2, Clock, Play, SkipForward, Undo2, X } from 'lucide-react';
@@ -81,7 +81,7 @@ const SAMPLE_VIDEOS: WorkoutVideo[] = [
   },
 ];
 
-const SAMPLE_LOGS: WorkoutLogV2[] = [
+const SAMPLE_LOGS: WorkoutLogRecord[] = [
   {
     id: 'wl-1',
     user_id: 'preview',
@@ -164,7 +164,7 @@ export default function PatientWorkoutsPage() {
     intensity?: string | null;
     category?: string | null;
   } | null>(null);
-  const [todayLogs, setTodayLogs] = useState<WorkoutLogV2[]>(isSupabaseConfigured ? [] : SAMPLE_LOGS);
+  const [todayLogs, setTodayLogs] = useState<WorkoutLogRecord[]>(isSupabaseConfigured ? [] : SAMPLE_LOGS);
   const [weeklyData, setWeeklyData] = useState(isSupabaseConfigured ? [] as { label: string; mins: number }[] : WEEKLY_DATA);
   const [monthlyData, setMonthlyData] = useState(isSupabaseConfigured ? [] as { label: string; mins: number }[] : MONTHLY_DATA);
 
@@ -267,7 +267,7 @@ export default function PatientWorkoutsPage() {
     }
   };
 
-  const undoLog = async (log: WorkoutLogV2) => {
+  const undoLog = async (log: WorkoutLogRecord) => {
     if (isSupabaseConfigured) {
       try {
         await workoutLogsRepo.remove(log.id);
@@ -334,10 +334,14 @@ export default function PatientWorkoutsPage() {
               </div>
               <CardContent className="divide-y divide-border/70 p-0">
                 {assigned.map((aw) => {
-                  const existing = todayLogs.find((l) => l.video_id === aw.video_id);
+                  const existing = todayLogs.find(
+                    (l) =>
+                      (aw.video_id && l.video_id === aw.video_id) ||
+                      (!aw.video_id && l.video_title_snapshot === aw.video_title_snapshot)
+                  );
                   return (
-                    <div key={aw.id} className="flex flex-wrap items-center justify-between gap-3 px-6 py-3.5">
-                      <div>
+                    <div key={aw.id} className="flex flex-wrap items-start justify-between gap-3 px-6 py-3.5">
+                      <div className="min-w-0 flex-1 space-y-1">
                         <div className="flex flex-wrap items-center gap-2">
                           <span className="text-sm font-semibold text-foreground">{aw.video_title_snapshot}</span>
                           {aw.category_snapshot && (
@@ -345,23 +349,30 @@ export default function PatientWorkoutsPage() {
                               {aw.category_snapshot.replace('_', ' ')}
                             </Badge>
                           )}
+                          {aw.sets_reps && <Badge variant="secondary">{aw.sets_reps}</Badge>}
                           <span className="text-xs text-muted-foreground">{formatDuration(aw.duration_secs)}</span>
                         </div>
+                        {aw.description && (
+                          <p className="text-xs text-muted-foreground">{aw.description}</p>
+                        )}
+                        {aw.instructions && (
+                          <p className="text-xs leading-relaxed text-foreground/85">{aw.instructions}</p>
+                        )}
                       </div>
                       {existing ? (
                         <Button variant="outline" size="sm" className="gap-1 text-xs" onClick={() => undoLog(existing)}>
                           <Undo2 className="h-3.5 w-3.5" />
                           {existing.status === 'done' ? 'Done · Undo' : 'Skipped · Undo'}
                         </Button>
-                      ) : (
+                      ) : aw.video_url_snapshot ? (
                         <Button
                           size="sm"
                           className="gap-1.5"
                           onClick={() =>
                             setActiveVideo({
-                              video_id: aw.video_id,
+                              video_id: aw.video_id ?? aw.id,
                               title: aw.video_title_snapshot,
-                              video_url: aw.video_url_snapshot,
+                              video_url: aw.video_url_snapshot ?? '',
                               duration_secs: aw.duration_secs,
                               intensity: aw.intensity_snapshot,
                               category: aw.category_snapshot,
@@ -371,6 +382,62 @@ export default function PatientWorkoutsPage() {
                           <Play className="h-3.5 w-3.5" />
                           Start
                         </Button>
+                      ) : (
+                        <div className="flex gap-1.5">
+                          <Button
+                            size="sm"
+                            onClick={() =>
+                              void logWorkout(
+                                {
+                                  id: aw.video_id ?? '',
+                                  title: aw.video_title_snapshot,
+                                  description: aw.description ?? null,
+                                  category: aw.category_snapshot ?? 'mobility',
+                                  intensity: aw.intensity_snapshot ?? 'easy',
+                                  duration_secs: aw.duration_secs,
+                                  suitable_from_week: 0,
+                                  source_type: 'youtube',
+                                  video_url: '',
+                                  thumbnail_url: null,
+                                  is_published: true,
+                                  created_by: null,
+                                  created_at: '',
+                                  updated_at: '',
+                                },
+                                'done'
+                              )
+                            }
+                          >
+                            Done
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() =>
+                              void logWorkout(
+                                {
+                                  id: aw.video_id ?? '',
+                                  title: aw.video_title_snapshot,
+                                  description: aw.description ?? null,
+                                  category: aw.category_snapshot ?? 'mobility',
+                                  intensity: aw.intensity_snapshot ?? 'easy',
+                                  duration_secs: aw.duration_secs,
+                                  suitable_from_week: 0,
+                                  source_type: 'youtube',
+                                  video_url: '',
+                                  thumbnail_url: null,
+                                  is_published: true,
+                                  created_by: null,
+                                  created_at: '',
+                                  updated_at: '',
+                                },
+                                'skipped'
+                              )
+                            }
+                          >
+                            Skip
+                          </Button>
+                        </div>
                       )}
                     </div>
                   );
