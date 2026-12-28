@@ -149,7 +149,61 @@ eas build --platform android --profile preview --local
 
 ---
 
-## 5. Pre-Launch Checklist
+## 5. Google Play Store Release (Android — Local, 0 EAS Quota)
+
+> **Account note:** An Apple Developer account only covers iOS. Google Play requires a separate **Google Play Console** account (\$25 one-time fee).
+
+1. **Create Google Play Console account** at https://play.google.com/console.
+2. **Generate an upload keystore (once — back it up safely, never commit to git):**
+   ```powershell
+   keytool -genkeypair -v -storetype PKCS12 -keystore livfit-upload.keystore -alias livfit-key -keyalg RSA -keysize 2048 -validity 10000
+   ```
+3. **Configure signing** in `apps/patient/mobile/android/app/build.gradle`:
+   - Add your keystore path and passwords under `signingConfigs.release` (read them from environment variables or a gitignored `keystore.properties` file).
+   - Point `buildTypes.release.signingConfig` to `signingConfigs.release`.
+4. **Build the signed App Bundle (`.aab`)** — Play Store requires `.aab`, not `.apk`:
+   ```powershell
+   cd apps\patient\mobile\android
+   .\gradlew.bat bundleRelease
+   # Output: android\app\build\outputs\bundle\release\app-release.aab
+   ```
+5. **Create the app in Google Play Console:**
+   - Package name: **`app.livfit.patient`** (matches `apps/patient/mobile/app.json`).
+   - Complete **Store Listing** (icon, feature graphic, screenshots, description).
+   - Add **Privacy Policy URL**: `https://<your-domain>/privacy`.
+   - Complete **Data Safety** (account info, health & fitness tracking data, encrypted in transit) and **Content Rating**.
+6. **Upload & test:**
+   - Upload `app-release.aab` to **Internal testing** first to verify on real devices.
+   - *(Personal accounts created after Nov 2023 must run **Closed testing** with **12 testers opted in for 14 days** before unlocking Production. Organization accounts skip this requirement.)*
+   - Promote to **Production** for review.
+
+---
+
+## 6. Apple App Store / TestFlight Release (iOS)
+
+> Requires a paid **Apple Developer account** (\$99/year). From Windows, run via **EAS Cloud** (local iOS builds require macOS + Xcode).
+
+```powershell
+cd apps\patient\mobile
+
+# 1. Authenticate with Expo (use browser login or $env:EXPO_TOKEN — never commit tokens)
+eas login
+
+# 2. Build production .ipa (uses bundleIdentifier: app.livfit.patient & autoIncrement)
+eas build --platform ios --profile production
+
+# 3. Upload to App Store Connect / TestFlight
+eas submit --platform ios
+```
+
+In **App Store Connect**:
+- Verify Bundle ID **`app.livfit.patient`**.
+- Add **Privacy Policy URL** (`https://<your-domain>/privacy`), **App Privacy** nutrition labels (health/contact data), screenshots, and description.
+- Add testers in **TestFlight** first, then submit for App Store review.
+
+---
+
+## 7. Pre-Launch Checklist
 
 - [ ] `SUPABASE_SERVICE_ROLE_KEY` and `NEXT_PUBLIC_SITE_URL` set in production.
 - [ ] Production Supabase schema matches `supabase/reset_and_recreate.sql`.
